@@ -1,6 +1,6 @@
 # marquez-typescript
 
-Node.js 22.15.0+ · [Source setup](#quick-start) · [Ecosystem][lh-hub]
+Node.js 22.15.0+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
 
 Collect [OpenLineage](https://openlineage.io) events and explore how jobs connect
 datasets. Use [Marquez](https://marquezproject.ai) in memory, start the HTTP
@@ -10,18 +10,15 @@ server and web UI, or connect to PostgreSQL. Query metadata through REST or Grap
 
 ## Quick start
 
-These steps use Git, Node.js 24, and npm. Build from a fresh checkout.
+Install the package in your project.
 
 ```sh
-git clone https://github.com/Lakehouse-Typescript/marquez-typescript.git
-cd marquez-typescript
-npm ci
-npm run build
+npm install marquez-typescript
 ```
 
-Save `shop.mjs` in the checkout and run `node shop.mjs`. It creates a namespace
+Save `shop.mjs` in the same directory and run `node shop.mjs`. It creates a namespace
 in memory, reads it through the client, and prints `Ada`. The example uses the
-optional PGlite dependency included by `npm ci`.
+optional PGlite dependency installed by npm by default.
 
 ```js
 import { Marquez, MarquezClient } from 'marquez-typescript';
@@ -37,19 +34,16 @@ try {
 }
 ```
 
-To use the library in another project, run `npm pack` in the checkout. In your
-app, run `npm install` followed by the path to the generated `.tgz` file.
-
 Next, [record a job using the OpenLineage SDK](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/openlineage-marquez.md)
 and read its name back from Marquez. The example runs in memory.
 
 ## Start a server
 
-Run the CLI from the built checkout. The default ports are 5000 for the UI
+Run the CLI from your project directory. The default ports are 5000 for the UI
 and API and 5001 for health checks.
 
 ```sh
-node dist/cli/main.js
+npx marquez
 ```
 
 Open <http://localhost:5000> for the web UI. The metadata is in `./marquez-data`.
@@ -58,20 +52,20 @@ To use an existing PostgreSQL database, set `POSTGRES_PASSWORD` in your shell
 and start the server with the matching host, database, and user.
 
 ```sh
-POSTGRES_HOST=localhost POSTGRES_DB=marquez POSTGRES_USER=marquez node dist/cli/main.js
+POSTGRES_HOST=localhost POSTGRES_DB=marquez POSTGRES_USER=marquez npx marquez
 ```
 
 With the configuration file of Marquez:
 
 ```sh
-node dist/cli/main.js server marquez.yml
+npx marquez server marquez.yml
 ```
 
-With the server running, open another terminal in the checkout and seed ten sample jobs.
+With the server running, open another terminal in the same directory and seed ten sample jobs.
 
 ```sh
-node dist/cli/main.js metadata --jobs 10 --runs-per-job 5
-node dist/cli/main.js seed --metadata metadata.json
+npx marquez metadata --jobs 10 --runs-per-job 5
+npx marquez seed --metadata metadata.json
 ```
 
 Every setting is in [docs/configuration.md](docs/configuration.md).
@@ -82,7 +76,7 @@ Point an OpenLineage integration such as Airflow, Spark, dbt, or Flink at
 `http://localhost:5000/api/v1/lineage`, or send an event from the client below.
 
 Keep the server running. In another terminal, save the script as `event.mjs`
-in the checkout and run `node event.mjs`. Look for `daily_sales` in the web UI.
+in the same directory and run `node event.mjs`. Look for `daily_sales` in the web UI.
 
 ```js
 import { MarquezClient } from 'marquez-typescript/client';
@@ -222,4 +216,5 @@ Set `MARQUEZ_TEST_POSTGRES=postgres://user:password@localhost:5432/postgres` to 
 
 Apache-2.0. The SQL migrations and the web UI come from the [Marquez project](https://github.com/MarquezProject/marquez). See [NOTICE](NOTICE).
 
+[lh-pkg]: https://www.npmjs.com/package/marquez-typescript
 [lh-hub]: https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs
