@@ -13,7 +13,7 @@
 ## Switching
 
 1. Stop Marquez.
-2. Start `npx marquez-typescript server marquez.yml` with the same file.
+2. Start `node dist/cli/main.js server marquez.yml` with the same file.
 
 The web UI is on the port of the API, so a separate web server is optional. The history of the tables is the one of Flyway, so you can go back to Marquez at any time.
 

@@ -3,7 +3,7 @@
 `marquez-typescript` reads the `marquez.yml` of Marquez. It takes the file that you name, or the one of `MARQUEZ_CONFIG`, or `marquez.yml` in the current folder. Without a file it uses the environment and sensible defaults.
 
 ```sh
-npx marquez-typescript check marquez.yml
+node dist/cli/main.js check marquez.yml
 ```
 
 checks a file and names the setting that needs a change.
