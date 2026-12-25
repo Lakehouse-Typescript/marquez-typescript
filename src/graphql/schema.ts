@@ -1,0 +1,165 @@
+/** The GraphQL schema of Marquez. */
+export const SCHEMA = `
+scalar UUID
+scalar DateTime
+scalar Json
+
+type Query {
+  datasets: [Dataset]
+  dataset(namespace: String!, name: String!): Dataset
+  namespace(name: String!): Namespace
+  jobs: [Job]
+  job(namespace: String!, name: String): Job
+  lineageFromJob(namespace: String!, name: String!, depth: Int = 10): LineageRoot
+}
+
+type LineageRoot {
+  graph: [LineageResultEntry]
+}
+
+union LineageResultEntry = DatasetLineageEntry | JobLineageEntry
+
+type DatasetLineageEntry {
+  name: String!
+  namespace: String!
+  type: String!
+  data: Dataset!
+  "The jobs that write the dataset."
+  inEdges: [EdgeEntry]
+  "The jobs that read the dataset."
+  outEdges: [EdgeEntry]
+}
+
+type JobLineageEntry {
+  name: String!
+  namespace: String!
+  type: String!
+  data: Job!
+  "The datasets that the job writes."
+  inEdges: [EdgeEntry]
+  "The datasets that the job reads."
+  outEdges: [EdgeEntry]
+}
+
+type EdgeEntry {
+  name: String!
+  namespace: String!
+  type: String!
+}
+
+type Tag {
+  name: String
+  createdAt: DateTime
+  updatedAt: DateTime
+  description: String
+  fields: [DatasetField]
+  datasets: [Dataset]
+}
+
+type Source {
+  type: String
+  name: String
+  createdAt: DateTime
+  updatedAt: DateTime
+  connectionUrl: String
+  description: String
+  datasets: [Dataset]
+}
+
+type RunStateRecord {
+  transitionedAt: DateTime
+  state: String
+  run: Run
+}
+
+type Run {
+  createdAt: DateTime
+  updatedAt: DateTime
+  nominalStartTime: DateTime
+  nominalEndTime: DateTime
+  jobVersion: JobVersion
+  runArgs: Json
+  currentState: String
+  startState: RunStateRecord
+  endState: RunStateRecord
+  states: [RunStateRecord]
+  inputs: [DatasetVersion]
+  outputs: [DatasetVersion]
+}
+
+type Owner {
+  createdAt: DateTime
+  name: String
+  namespaces: [Namespace]
+}
+
+type Namespace {
+  name: String
+  createdAt: DateTime
+  updatedAt: DateTime
+  description: String
+  owners: [Owner]
+  currentOwner: Owner
+  jobs: [Job]
+  datasets: [Dataset]
+}
+
+type JobVersion {
+  createdAt: DateTime
+  updatedAt: DateTime
+  location: String
+  version: UUID
+  latestRun: Run
+  job: Job
+  inputs: [Dataset]
+  outputs: [Dataset]
+}
+
+type Job {
+  type: String
+  name: String
+  createdAt: DateTime
+  updatedAt: DateTime
+  description: String
+  versions: [JobVersion]
+  namespace: Namespace
+  currentVersion: JobVersion
+}
+
+type DatasetVersion {
+  createdAt: DateTime
+  dataset: Dataset
+  version: UUID
+  fields: [DatasetField]
+  run: Run
+}
+
+type DatasetField {
+  type: String
+  createdAt: DateTime
+  updatedAt: DateTime
+  name: String
+  description: String
+  dataset: Dataset
+  versions: [DatasetVersion]
+  tags: [Tag]
+}
+
+type Dataset {
+  type: String
+  name: String
+  physicalName: String
+  createdAt: DateTime
+  updatedAt: DateTime
+  lastModifiedAt: DateTime
+  description: String
+  source: Source
+  fields: [DatasetField]
+  jobVersionAsInput: [JobVersion]
+  jobVersionAsOutput: [JobVersion]
+  namespace: Namespace
+  tags: [Tag]
+  currentVersion: DatasetVersion
+  versions: [DatasetVersion]
+}
+`;

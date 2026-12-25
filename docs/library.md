@@ -1,0 +1,149 @@
+# Library
+
+## Entry points
+
+| Import | |
+|---|---|
+| `marquez-typescript` | `Marquez`, `MarquezClient`, migrations, retention, regular jobs, OpenSearch |
+| `marquez-typescript/client` | only the client, small and without dependencies |
+| `marquez-typescript/node` | `serve` and `webUi` |
+| `marquez-typescript/postgres` | `PostgresDatabase` |
+| `marquez-typescript/pglite` | `PgliteDatabase` |
+
+## The server
+
+`Marquez.create` creates or updates the tables and gives you a server without a port.
+
+```ts
+import { Marquez, OpenSearch } from 'marquez-typescript';
+import { serve } from 'marquez-typescript/node';
+import { PostgresDatabase } from 'marquez-typescript/postgres';
+
+const marquez = await Marquez.create({
+  database: new PostgresDatabase({ url: 'postgres://marquez:secret@localhost:5432/marquez' }),
+  tags: [{ name: 'PII', description: 'Personally identifiable information' }],
+  hiddenNamespaces: 'tmp_.*',
+  search: new OpenSearch({ url: 'http://localhost:9200' }),
+  logger: console,
+});
+
+await serve(marquez.fetch, { port: 5000 });
+await serve(marquez.admin, { port: 5001, host: '127.0.0.1' });
+```
+
+`marquez.ingest(event)` stores an event of the same process without HTTP.
+
+## Regular jobs
+
+`startJobs` refreshes the statistics every hour and deletes old metadata when you ask for it. One server is enough for that, however many share the database.
+
+```ts
+import { applyRetention, startJobs } from 'marquez-typescript';
+import { PostgresDatabase } from 'marquez-typescript/postgres';
+
+const database = new PostgresDatabase({ url: 'postgres://marquez:secret@localhost:5432/marquez' });
+
+const jobs = startJobs(database, { retention: { retentionDays: 30, everyMinutes: 60 }, logger: console });
+await jobs.stop();
+
+// Or on your own schedule
+const deleted = await applyRetention(database, { retentionDays: 30 });
+console.log(`${deleted.runs} runs deleted`);
+```
+
+## Your own database driver
+
+A `Database` runs statements with `$1` parameters and returns the text form of each value. With [pg](https://www.npmjs.com/package/pg) that is:
+
+```ts
+import type { Database, QueryResult, Session, SqlValue } from 'marquez-typescript';
+
+interface PgClient {
+  query(query: { text: string; values?: unknown[]; types?: unknown }): Promise<{ rows: Record<string, string | null>[]; rowCount: number | null }>;
+  release(): void;
+}
+interface PgPool {
+  connect(): Promise<PgClient>;
+  end(): Promise<void>;
+}
+
+const types = { getTypeParser: () => (value: string) => value };
+
+export function fromPool(pool: PgPool): Database {
+  const sessionOf = (client: PgClient): Session => {
+    const session: Session = {
+      async query(text: string, params: readonly SqlValue[] = []): Promise<QueryResult> {
+        const { rows, rowCount } = await client.query({ text, values: [...params], types });
+        return { rows, rowCount: rowCount ?? rows.length };
+      },
+      async execute(script) {
+        await client.query({ text: script });
+      },
+      async transaction(work) {
+        await session.execute('BEGIN');
+        try {
+          const result = await work(session);
+          await session.execute('COMMIT');
+          return result;
+        } catch (error) {
+          await session.execute('ROLLBACK');
+          throw error;
+        }
+      },
+    };
+    return session;
+  };
+  const database: Database = {
+    async session(work) {
+      const client = await pool.connect();
+      try {
+        return await work(sessionOf(client));
+      } finally {
+        client.release();
+      }
+    },
+    query: (text, params) => database.session((session) => session.query(text, params)),
+    transaction: (work) => database.session((session) => session.transaction(work)),
+    close: () => pool.end(),
+  };
+  return database;
+}
+```
+
+Set the time zone of its connections to UTC (`options: '-c timezone=UTC'`).
+
+## Your own search index
+
+Implement `SearchIndex` with `index(event)`, `searchJobs(query)` and `searchDatasets(query)`, and give it to `Marquez.create({ search })`.
+
+## The client
+
+```ts
+import { MarquezClient } from 'marquez-typescript/client';
+
+const marquez = new MarquezClient({
+  url: 'https://marquez.example.com',
+  apiKey: process.env['MARQUEZ_API_KEY'],
+  timeout: 10_000,
+});
+
+const today = new Date().toISOString().slice(0, 10);
+const { items: failed } = await marquez.listJobs(null, { lastRunStates: ['FAILED'], limit: 20 });
+console.log(today, failed.map(({ namespace, name }) => `${namespace}/${name}`));
+
+const stats = await marquez.getEventStats({ period: 'WEEK', timezone: 'Europe/Paris' });
+console.log(stats.map(({ startInterval, fail }) => `${startInterval}: ${fail}`));
+```
+
+`marquez.with({ signal })` is the same client with other options, for one call or many.
+
+| `error.code` | |
+|---|---|
+| `NOT_FOUND` | what you asked for does not exist |
+| `INVALID_REQUEST` | the server names every problem in `error.errors` |
+| `UNAUTHORIZED` | the proxy in front of the server wants credentials |
+| `UNAVAILABLE` | the server or its search index is down |
+| `SERVER_ERROR` | the server failed |
+| `GRAPHQL_ERROR` | the query has errors |
+| `NETWORK_ERROR` | the server could not be reached |
+| `TIMEOUT` | the answer took too long |

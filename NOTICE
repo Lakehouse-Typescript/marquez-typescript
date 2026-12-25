@@ -1,0 +1,13 @@
+marquez-typescript
+Copyright 2025 the marquez-typescript authors
+
+This product is based on Marquez (https://github.com/MarquezProject/marquez),
+Copyright 2018-2024 contributors to the Marquez project, licensed under the Apache License, Version 2.0.
+From Marquez come
+
+- the SQL migrations in migrations/ and src/db/migrations.generated.ts,
+- the GraphQL schema in src/graphql/schema.ts,
+- the web UI in web/, built from the sources of Marquez 0.51.1.
+
+The web UI contains other packages and fonts. Their licenses are in web/LICENSES.txt. One of them is
+elkjs (Eclipse Public License 2.0), whose source code is at https://github.com/kieler/elkjs.

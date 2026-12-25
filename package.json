@@ -1,0 +1,81 @@
+{
+  "name": "marquez-typescript",
+  "version": "0.1.0",
+  "description": "Marquez, the OpenLineage metadata server, in TypeScript: REST and GraphQL APIs, lineage graph, web UI, PostgreSQL or embedded storage.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "bin": {
+    "marquez": "./dist/cli/main.js",
+    "marquez-typescript": "./dist/cli/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./pglite": {
+      "types": "./dist/db/pglite.d.ts",
+      "default": "./dist/db/pglite.js"
+    },
+    "./postgres": {
+      "types": "./dist/db/postgres.d.ts",
+      "default": "./dist/db/postgres.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/",
+    "web/",
+    "docs/",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "check:docs": "node scripts/check-docs.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "generate": "node scripts/generate-migrations.mjs",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "marquez",
+    "openlineage",
+    "lineage",
+    "data-lineage",
+    "metadata",
+    "data-catalog",
+    "postgres",
+    "pglite",
+    "graphql",
+    "typescript"
+  ],
+  "dependencies": {
+    "graphql": ">=16.0.0",
+    "postgres-protocol": ">=0.3.0",
+    "yaml": ">=2.0.0"
+  },
+  "optionalDependencies": {
+    "@electric-sql/pglite": ">=0.4.0"
+  },
+  "devDependencies": {
+    "@types/node": ">=22.0.0",
+    "openlineage": ">=0.1.0",
+    "typescript": ">=5.8.0",
+    "vitest": ">=3.0.0"
+  }
+}
