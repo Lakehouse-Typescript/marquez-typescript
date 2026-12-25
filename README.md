@@ -6,7 +6,7 @@ Collect [OpenLineage](https://openlineage.io) events and explore how jobs connec
 datasets. Use [Marquez](https://marquezproject.ai) in memory, start the HTTP
 server and web UI, or connect to PostgreSQL. Query metadata through REST or GraphQL.
 
-[Quick start](#quick-start) · [Web UI](#start-a-server) · [Send events](#send-events) · [Development](#development) · [License](#license)
+[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Web UI](#start-a-server) · [Send events](#send-events) · [Development](#development) · [License](#license)
 
 ## Quick start
 

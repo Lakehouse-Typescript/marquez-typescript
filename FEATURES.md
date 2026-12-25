@@ -1,0 +1,18 @@
+# Marquez features
+
+## Collect lineage
+
+- Send OpenLineage events from TypeScript and track the jobs that produced a dataset.
+- Store metadata in memory for a test or use PostgreSQL for a shared service.
+
+## Explore relationships
+
+- Follow links between jobs, runs and datasets in the web interface.
+- Query metadata over REST or GraphQL from an application.
+
+## Read large listings
+
+- Call `page()` to fetch one page with its total count or `all()` to collect the full listing.
+- Iterate results lazily and stop once the desired job appears.
+
+[Send events](README.md#send-events) · [Ask questions](README.md#ask-questions) · [Library guide](docs/library.md)
