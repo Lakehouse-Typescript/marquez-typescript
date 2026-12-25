@@ -1,3 +1,4 @@
+/// <reference types="emscripten" preserve="true" />
 import type { PGlite, PGliteOptions, Transaction } from '@electric-sql/pglite';
 
 import type { Database, Queryable, QueryResult, Session, SqlValue } from './driver.ts';

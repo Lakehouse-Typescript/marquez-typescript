@@ -23,7 +23,7 @@ export interface MarquezClientOptions {
   readonly apiKey?: string | undefined;
   /** Headers of every request. */
   readonly headers?: Readonly<Record<string, string>> | undefined;
-  /** How long to wait for an answer in milliseconds. The default is 30,000; `0` waits forever. */
+  /** How long to wait for an answer in milliseconds. Defaults to 30,000. Use `0` to wait forever. Maximum 2,147,483,647. */
   readonly timeout?: number | undefined;
   /** Ends every request of this client when it is aborted. */
   readonly signal?: AbortSignal | undefined;
@@ -157,7 +157,11 @@ export class MarquezClient {
   private readonly send: (request: Request) => Promise<Response>;
 
   constructor(options: MarquezClientOptions = {}) {
-    this.options = options;
+    const { timeout } = options;
+    if (timeout !== undefined && (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 0x7fff_ffff)) {
+      throw new RangeError('timeout must be an integer between 0 and 2147483647 milliseconds');
+    }
+    this.options = { ...options };
     this.base = String(options.url ?? 'http://localhost:5000').replace(/\/+$/, '');
     this.send = options.fetch ?? ((request) => fetch(request));
   }

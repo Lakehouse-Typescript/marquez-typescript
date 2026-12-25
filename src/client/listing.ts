@@ -1,5 +1,5 @@
 export interface PageOptions {
-  /** How many items a page has at most. The default is 100. */
+  /** Items per page. Defaults to 100. Zero requests only metadata and yields no items. */
   readonly limit?: number | undefined;
   /** How many items to skip. The default is 0. */
   readonly offset?: number | undefined;
@@ -26,6 +26,8 @@ export class Listing<Item> implements PromiseLike<ItemPage<Item>>, AsyncIterable
   private readonly offset: number;
 
   constructor(load: (page: { limit: number; offset: number }) => Promise<ItemPage<Item>>, { limit = 100, offset = 0 }: PageOptions) {
+    if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('limit must be a non-negative safe integer');
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError('offset must be a non-negative safe integer');
     this.load = load;
     this.limit = limit;
     this.offset = offset;
@@ -40,11 +42,16 @@ export class Listing<Item> implements PromiseLike<ItemPage<Item>>, AsyncIterable
 
   /** Every item from the offset on. Pages are loaded one after the other, as the loop goes on. */
   async *[Symbol.asyncIterator](): AsyncGenerator<Item, void, undefined> {
-    const limit = Math.max(1, this.limit);
-    for (let offset = this.offset; ; offset += limit) {
-      const { items } = await this.load({ limit, offset });
+    const { limit } = this;
+    if (limit === 0) return;
+    let offset = this.offset;
+    for (;;) {
+      const { items, totalCount } = await this.load({ limit, offset });
       yield* items;
-      if (items.length < limit) return;
+      if (items.length === 0) return;
+      offset += items.length;
+      if (totalCount === undefined ? items.length < limit : offset >= totalCount) return;
+      if (!Number.isSafeInteger(offset)) throw new RangeError('Next page offset exceeds the safe integer range');
     }
   }
 
