@@ -37,7 +37,7 @@ it('deletes old metadata', async () => {
   const { client } = server;
   expect((await client.listJobs().all()).map(({ name }) => name)).toEqual(['new']);
   expect((await client.listDatasets('db').all()).map(({ name }) => name).sort()).toEqual(['kept', 'source']);
-  expect((await client.listEvents()).totalCount).toBe(1);
+  expect((await client.listEvents().page()).totalCount).toBe(1);
 });
 
 it('keeps metadata as long as it is told to', async () => {

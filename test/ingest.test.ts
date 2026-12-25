@@ -35,7 +35,7 @@ describe('runs', () => {
   it('are listed with their job, the latest one first', async () => {
     for (let run = 1; run <= 12; run++) await client.emit(runEvent({ run, at: `2026-01-01T12:00:${10 + run}Z` }));
     const latest = Array.from({ length: 10 }, (_, i) => uuid(12 - i));
-    const { items } = await client.listJobs('etl');
+    const { items } = await client.listJobs('etl').page();
     expect(items.map(({ latestRun, latestRuns }) => [latestRun?.id, latestRuns?.map(({ id }) => id)])).toEqual([[uuid(12), latest]]);
     expect((await client.getJob('etl', items[0]!.name)).latestRuns?.map(({ id }) => id)).toEqual(latest);
   });
@@ -56,7 +56,7 @@ describe('runs', () => {
     const parent = facet({ run: { runId: uuid(9) }, job: { namespace: 'etl', name: 'dag' } });
     await client.emit(runEvent({ job: 'dag.task', runFacets: { parent } }));
     expect(await client.getJob('etl', 'dag.task')).toMatchObject({ name: 'dag.task', simpleName: 'task', parentJobName: 'dag', parentJobUuid: expect.any(String) });
-    expect((await client.listRuns('etl', 'dag')).items).toMatchObject([{ id: uuid(9) }]);
+    expect((await client.listRuns('etl', 'dag').page()).items).toMatchObject([{ id: uuid(9) }]);
   });
 });
 
@@ -124,8 +124,8 @@ it('stores events that arrive at the same time', async () => {
     run: i, job: `job-${i % 3}`, at: new Date(Date.UTC(2026, 0, 1, 12, i)).toISOString(), inputs: { [`t${i % 4}`]: {} }, outputs: { [`t${(i + 1) % 4}`]: { schema: schemaOf('x') } },
   }));
   await Promise.all(events.map((event) => client.emit(event)));
-  expect((await client.listEvents()).totalCount).toBe(24);
-  const counts = await Promise.all([0, 1, 2].map(async (i) => (await client.listRuns('etl', `job-${i}`)).totalCount));
+  expect((await client.listEvents().page()).totalCount).toBe(24);
+  const counts = await Promise.all([0, 1, 2].map(async (i) => (await client.listRuns('etl', `job-${i}`).page()).totalCount));
   expect(counts).toEqual([8, 8, 8]);
 });
 

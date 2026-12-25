@@ -36,9 +36,9 @@ describe.skipIf(url === undefined)('PostgreSQL', () => {
     const outputs = { one: { schema: schemaOf('a', 'b') }, two: { schema: schemaOf('a') } };
     const at = (run: number) => new Date(Date.UTC(2026, 0, 1) + run * 1000).toISOString();
     await Promise.all(Array.from({ length: 60 }, (_, i) => client.emit(runEvent({ run: i + 1, job: `job ${i % 3}`, at: at(i), inputs: { source: {} }, outputs }))));
-    expect((await client.listEvents()).totalCount).toBe(60);
-    expect((await client.listJobs('etl')).totalCount).toBe(3);
-    expect((await client.listDatasets('db')).totalCount).toBe(3);
+    expect((await client.listEvents().page()).totalCount).toBe(60);
+    expect((await client.listJobs('etl').page()).totalCount).toBe(3);
+    expect((await client.listDatasets('db').page()).totalCount).toBe(3);
     expect(await client.getRun(uuid(60))).toMatchObject({ state: 'COMPLETED' });
     expect(database.stats).toMatchObject({ waiting: 0 });
   });
@@ -127,7 +127,7 @@ describe.skipIf(url === undefined)('PostgreSQL', () => {
     const own = new PostgresDatabase({ ...options, schema: 'mine' });
     const client = new MarquezClient({ fetch: (await Marquez.create({ database: own })).fetch });
     await client.emit(runEvent());
-    expect((await client.listJobs()).totalCount).toBe(1);
+    expect((await client.listJobs().page()).totalCount).toBe(1);
     expect((await database.query("SELECT count(*) AS n FROM pg_tables WHERE schemaname = 'mine'")).rows).not.toEqual([{ n: '0' }]);
     await own.close();
   });

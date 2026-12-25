@@ -23,7 +23,7 @@ describe('MarquezClient', () => {
     const created = await client.createNamespace('s3://bucket', { ownerName: 'ada', description: 'Files' });
     expect(created).toMatchObject({ name: 's3://bucket', ownerName: 'ada', description: 'Files', isHidden: false });
     expect(await client.getNamespace('s3://bucket')).toEqual(created);
-    const { items, totalCount } = await client.listNamespaces();
+    const { items, totalCount } = await client.listNamespaces().page();
     expect(items.map(({ name }) => name)).toContain('s3://bucket');
     expect(totalCount).toBeUndefined();
   });
@@ -32,7 +32,7 @@ describe('MarquezClient', () => {
     await client.createNamespace('shop', { ownerName: 'ada' });
     const source = await client.createSource('shop-db', { type: 'POSTGRESQL', connectionUrl: 'jdbc:postgresql://localhost/shop' });
     expect(await client.getSource('shop-db')).toEqual(source);
-    expect((await client.listSources()).items).toContainEqual(source);
+    expect((await client.listSources().page()).items).toContainEqual(source);
 
     const orders = await client.createDataset('shop', 'public.orders', {
       sourceName: 'shop-db',
@@ -41,7 +41,7 @@ describe('MarquezClient', () => {
     expect(orders).toMatchObject({ type: 'DB_TABLE', physicalName: 'public.orders', sourceName: 'shop-db' });
     expect(orders.fields[1]).toEqual({ name: 'email', type: null, tags: ['PII'], description: null });
     expect(await client.getDataset('shop', 'public.orders')).toMatchObject({ name: 'public.orders' });
-    const versions = await client.listDatasetVersions('shop', 'public.orders');
+    const versions = await client.listDatasetVersions('shop', 'public.orders').page();
     expect(versions.totalCount).toBe(1);
     expect(await client.getDatasetVersion('shop', 'public.orders', orders.currentVersion!)).toMatchObject({ version: orders.currentVersion });
 
@@ -68,9 +68,9 @@ describe('MarquezClient', () => {
     expect(await client.failRun(failed.id)).toMatchObject({ state: 'FAILED' });
     const aborted = await client.createRun('runs', 'load');
     expect(await client.abortRun(aborted.id)).toMatchObject({ state: 'ABORTED' });
-    expect((await client.listRuns('runs', 'load')).totalCount).toBe(3);
+    expect((await client.listRuns('runs', 'load').page()).totalCount).toBe(3);
     expect(await client.getRun(run.id)).toMatchObject({ state: 'COMPLETED' });
-    const { items } = await client.listJobVersions('runs', 'load');
+    const { items } = await client.listJobVersions('runs', 'load').page();
     expect(items).toHaveLength(1);
     expect(await client.getJobVersion('runs', 'load', items[0]!.version)).toMatchObject({ version: items[0]!.version });
   });
@@ -106,7 +106,7 @@ describe('MarquezClient', () => {
     expect(runs.map(({ run }) => run.id)).toEqual([uuid(2), uuid(1)]);
     expect((await client.getRunFacets(uuid(2))).facets).toHaveProperty('spark');
     expect((await client.getRunFacets(uuid(2), 'JOB')).facets).toHaveProperty('sql');
-    const later = await client.listEvents({ sortDirection: 'ASC', after: new Date('2026-01-01T12:30:00Z') });
+    const later = await client.listEvents({ sortDirection: 'ASC', after: new Date('2026-01-01T12:30:00Z') }).page();
     expect(later.totalCount).toBe(1);
     expect(later.items[0]).toMatchObject({ job: { name: 'sum' } });
   });
@@ -130,7 +130,7 @@ describe('MarquezClient', () => {
     for await (const { name } of client.listJobs('many', { limit: 3 })) names.push(name);
     expect(names.sort()).toEqual(Array.from({ length: 7 }, (_, i) => `job-${i}`));
     expect(await client.listJobs('many', { offset: 5 }).all()).toHaveLength(2);
-    expect(await client.listJobs('many', { limit: 2 })).toMatchObject({ totalCount: 7, items: [{}, {}] });
+    expect(await client.listJobs('many', { limit: 2 }).page()).toMatchObject({ totalCount: 7, items: [{}, {}] });
   });
 
   it('hides what is deleted', async () => {

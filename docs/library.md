@@ -128,7 +128,7 @@ const marquez = new MarquezClient({
 });
 
 const today = new Date().toISOString().slice(0, 10);
-const { items: failed } = await marquez.listJobs(null, { lastRunStates: ['FAILED'], limit: 20 });
+const { items: failed } = await marquez.listJobs(null, { lastRunStates: ['FAILED'], limit: 20 }).page();
 console.log(today, failed.map(({ namespace, name }) => `${namespace}/${name}`));
 
 const stats = await marquez.getEventStats({ period: 'WEEK', timezone: 'Europe/Paris' });

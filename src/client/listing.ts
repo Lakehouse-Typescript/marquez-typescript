@@ -13,14 +13,14 @@ export interface ItemPage<Item> {
 }
 
 /**
- * A list on the server. `await` it for one page, or loop over it for every item:
+ * A list on the server. call `page()` for one page, or loop over it for every item:
  *
  * ```ts
- * const { items, totalCount } = await marquez.listJobs('etl', { limit: 10 });
+ * const { items, totalCount } = await marquez.listJobs('etl', { limit: 10 }).page();
  * for await (const job of marquez.listJobs('etl')) console.log(job.name);
  * ```
  */
-export class Listing<Item> implements PromiseLike<ItemPage<Item>>, AsyncIterable<Item> {
+export class Listing<Item> implements AsyncIterable<Item> {
   private readonly load: (page: { limit: number; offset: number }) => Promise<ItemPage<Item>>;
   private readonly limit: number;
   private readonly offset: number;
@@ -33,11 +33,9 @@ export class Listing<Item> implements PromiseLike<ItemPage<Item>>, AsyncIterable
     this.offset = offset;
   }
 
-  then<Result = ItemPage<Item>, Failure = never>(
-    onResolved?: ((page: ItemPage<Item>) => Result | PromiseLike<Result>) | null,
-    onRejected?: ((reason: unknown) => Failure | PromiseLike<Failure>) | null,
-  ): Promise<Result | Failure> {
-    return this.load({ limit: this.limit, offset: this.offset }).then(onResolved, onRejected);
+  /** Request exactly one page at the configured offset, including a metadata-only page. */
+  page(): Promise<ItemPage<Item>> {
+    return this.load({ limit: this.limit, offset: this.offset });
   }
 
   /** Every item from the offset on. Pages are loaded one after the other, as the loop goes on. */

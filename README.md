@@ -113,8 +113,8 @@ const marquez = new MarquezClient({ url: 'http://localhost:5000' });
 const { graph } = await marquez.getLineage(datasetNode('postgres://db:5432', 'shop.public.orders'), { depth: 5 });
 for (const node of graph) console.log(node.type, node.data.name);
 
-// One page of a list, or all of it
-const { items, totalCount } = await marquez.listJobs('shop', { limit: 10 });
+// Use page() for one request, all() to collect every page, or iterate lazily.
+const { items, totalCount } = await marquez.listJobs('shop', { limit: 10 }).page();
 console.log(`${items.length} of ${totalCount} jobs`);
 for await (const job of marquez.listJobs('shop')) console.log(job.name, job.latestRun?.state);
 ```

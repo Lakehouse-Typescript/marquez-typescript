@@ -156,8 +156,8 @@ logging: {appenders: [{type: console, layout: {type: json}}]}
     expect(await run('seed', '--url', url, '--metadata', 'metadata.json')).toMatchObject({ code: 0, out: expect.stringMatching(/Sent \d+ events/) });
     const client = new MarquezClient({ url });
     await client.emit(runEvent());
-    expect((await client.listJobs()).totalCount).toBe(3);
-    expect((await client.listTags()).items).toMatchObject([{ name: 'PII', description: 'private' }]);
+    expect((await client.listJobs().page()).totalCount).toBe(3);
+    expect((await client.listTags().page()).items).toMatchObject([{ name: 'PII', description: 'private' }]);
     expect(await (await fetch(url)).text()).toContain('<div id="root">');
     expect((await fetch(`http://localhost:${adminPort}/healthcheck`)).status).toBe(200);
 
