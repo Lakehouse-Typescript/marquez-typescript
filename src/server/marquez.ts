@@ -109,7 +109,7 @@ export class Marquez implements AsyncDisposable {
     this.database = options.database;
     this.logger = options.logger ?? SILENT;
     this.search = options.search;
-    this.settings = { hiddenNamespaces: options.hiddenNamespaces };
+    this.settings = { hiddenNamespaces: options.hiddenNamespaces, strictRunEvents: options.strictRunEvents };
     this.router = new Router<Context>(readPathParam).add(REST_ROUTES).add(V2BETA_ROUTES).add(SERVICE_ROUTES);
     if (options.graphql ?? true) this.router.add(GRAPHQL_ROUTES);
   }
@@ -164,7 +164,7 @@ export class Marquez implements AsyncDisposable {
   /** Stores an OpenLineage event and applies it, like `POST /api/v1/lineage`. */
   async ingest(event: LineageEvent): Promise<void> {
     const { database: db, metrics, search, logger } = this;
-    await receive({ db, metrics, search, logger }, readEvent(parseSentJson(JSON.stringify(event))));
+    await receive({ db, metrics, search, logger }, readEvent(parseSentJson(JSON.stringify(event)), this.settings.strictRunEvents));
   }
 
   private toErrorResponse(error: unknown, request: Request, url: URL): Response {

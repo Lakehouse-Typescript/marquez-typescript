@@ -23,6 +23,7 @@ describe('a configuration', () => {
       admin: [{ port: 8081 }],
       database: { kind: 'postgres', options: { host: 'db.test', port: 5433, database: 'marquez', user: 'me', password: 'secret', ssl: false } },
       migrateOnStartup: true,
+      strictRunEvents: false,
       graphql: true,
       webUi: true,
       search: undefined,
@@ -51,6 +52,7 @@ tags: [{name: "\${TAG}", description: "\${NONE:-as: is}"}]`;
 
   it('reads everything that a marquez.yml has', () => {
     const config = read(`${DB}migrateOnStartup: false
+strictRunEvents: true
 graphql: {enabled: false}
 search: {enabled: true, scheme: https, host: search.test, port: 9201, username: u, password: p}
 dbRetention: {frequencyMins: 5, numberOfRowsPerBatch: 10, retentionDays: 30}
@@ -59,6 +61,7 @@ logging: {level: warn, appenders: [{type: console, layout: {type: json}}]}
 server: {requestLog: {appenders: []}}`);
     expect(config).toMatchObject({
       migrateOnStartup: false,
+      strictRunEvents: true,
       graphql: false,
       search: { url: 'https://search.test:9201', username: 'u', password: 'p' },
       retention: { everyMinutes: 5, rowsPerBatch: 10, retentionDays: 30 },

@@ -13,6 +13,8 @@ import { isNamespaceName } from '../util/names.ts';
 import { isBlank, parseUuid } from '../util/uuid.ts';
 
 export interface Settings {
+  /** Require OpenLineage run IDs and event types on ingestion. */
+  readonly strictRunEvents?: boolean | undefined;
   /** Namespaces that match this regular expression are left out of the list of namespaces. */
   readonly hiddenNamespaces?: string | undefined;
 }

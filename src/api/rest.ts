@@ -347,7 +347,7 @@ async function findNode(db: Queryable, readings: readonly [NodeId, ...NodeId[]])
 
 const lineage: Route<Context>[] = [
   route('POST', '/api/v1/lineage', {}, async (context) => {
-    await receive(context, readEvent(await readJson(context.request)));
+    await receive(context, readEvent(await readJson(context.request), context.settings.strictRunEvents));
     return new Response(null, { status: 201 });
   }),
   route('GET', '/api/v1/lineage', { nodeId: required(optionalText), depth: integer(20) }, async ({ db, query }) => {

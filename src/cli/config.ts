@@ -29,6 +29,7 @@ export interface ServerConfig {
   readonly admin: readonly Listener[];
   readonly database: DatabaseConfig;
   readonly migrateOnStartup: boolean;
+  readonly strictRunEvents: boolean;
   readonly migrations: { readonly table: string | undefined; readonly installedBy: string | undefined };
   /** How often to try again, once a second, when the database does not accept connections at the start. */
   readonly connectRetries: number;
@@ -259,7 +260,7 @@ export function parseConfig(text: string, env: Environment = process.env): Serve
     throw new ConfigError(`The configuration is not valid YAML: ${showVariables((error as Error).message)}`);
   }
   const config = new Section(values, env).only(
-    'server', 'db', 'migrateOnStartup', 'flyway', 'graphql', 'webUi', 'search', 'dbRetention', 'exclude', 'tags', 'logging', 'metrics', 'sentry',
+    'server', 'db', 'migrateOnStartup', 'strictRunEvents', 'flyway', 'graphql', 'webUi', 'search', 'dbRetention', 'exclude', 'tags', 'logging', 'metrics', 'sentry',
   );
   const server = config.section('server');
   if ((server.text('type') ?? 'default') !== 'default') throw new ConfigError("'server.type' must be default: list the ports in 'server.applicationConnectors'");
@@ -269,6 +270,7 @@ export function parseConfig(text: string, env: Environment = process.env): Serve
     admin: readListeners(server, 'adminConnectors', 8081),
     database: readDatabase(config.section('db')),
     migrateOnStartup: config.flag('migrateOnStartup', true),
+    strictRunEvents: config.flag('strictRunEvents', false),
     migrations: { table: flyway.text('table'), installedBy: flyway.text('installedBy') },
     connectRetries: flyway.integer('connectRetries') ?? 10,
     graphql: config.section('graphql').only('enabled').flag('enabled', true),

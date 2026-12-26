@@ -270,12 +270,23 @@ function eventShape(schemaUrl: Json | undefined): [OpenLineageEvent['kind'], Sha
  * Reads an OpenLineage event. The schema URL tells its type; without one it is a run event. Throws a
  * `JsonMappingError` when a member has the wrong type and a `ValidationError` when a required one is missing.
  */
-export function readEvent(body: Json): OpenLineageEvent {
+export function readEvent(body: Json, strictRunEvents = false): OpenLineageEvent {
   if (body === null) throw new ValidationError(['The request body must not be null']);
   if (!isJsonObject(body)) throw new JsonMappingError(`The event must be an object, not ${describeJson(body)}`);
   const [kind, eventModel] = eventShape(body['schemaURL']);
   const reader = new Reader();
   const event = reader.read(eventModel, body, '');
+  if (strictRunEvents && kind === 'run') {
+    const type = body['eventType'];
+    if (typeof type !== 'string' || !['START', 'RUNNING', 'COMPLETE', 'ABORT', 'FAIL', 'OTHER'].includes(type)) {
+      reader.errors.push('eventType must be START, RUNNING, COMPLETE, ABORT, FAIL or OTHER');
+    }
+    const run = body['run'];
+    const id = run && isJsonObject(run) ? run['runId'] : undefined;
+    if (typeof id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+      reader.errors.push('run.runId must be a UUID');
+    }
+  }
   if (reader.errors.length > 0) throw new ValidationError(reader.errors);
   return { kind, event } as unknown as OpenLineageEvent;
 }

@@ -92,6 +92,7 @@ export async function startServer(config: ServerConfig, logger: Logger): Promise
       tags: config.tags,
       graphql: config.graphql,
       hiddenNamespaces: config.hiddenNamespaces,
+      strictRunEvents: config.strictRunEvents,
       search,
       logger,
     });

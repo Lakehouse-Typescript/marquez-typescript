@@ -218,3 +218,10 @@ Apache-2.0. The SQL migrations and the web UI come from the [Marquez project](ht
 
 [lh-pkg]: https://www.npmjs.com/package/marquez-typescript
 [lh-hub]: https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs
+
+### Run event validation
+
+Set `strictRunEvents: true` in the server YAML or the options for
+`Marquez.create` to require a UUID run ID and a standard uppercase event type.
+Invalid runs return HTTP 422 before ingestion. The default keeps compatibility
+with producers that supply external run identifiers.

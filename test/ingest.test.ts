@@ -133,3 +133,22 @@ it('accepts events in-process', async () => {
   await server.marquez.ingest(runEvent({ outputs: { direct: {} } }));
   expect(await client.getDataset('db', 'direct')).toMatchObject({ name: 'direct' });
 });
+
+it('checks run identity and event type before storing events in strict mode', async () => {
+  const { marquez } = await start({ strictRunEvents: true });
+  try {
+    const post = (body: unknown) => marquez.fetch(new Request('http://marquez.test/api/v1/lineage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }));
+    for (const invalid of [
+      { ...runEvent(), eventType: 'EXPLODE' },
+      { ...runEvent(), run: { runId: 'external' } },
+    ]) {
+      expect((await post(invalid)).status).toBe(422);
+      await expect(marquez.ingest(invalid as ReturnType<typeof runEvent>)).rejects.toThrow(/eventType|runId/);
+    }
+    expect((await post(runEvent())).status).toBe(201);
+  } finally {
+    await marquez.close();
+  }
+});
