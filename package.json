@@ -2,6 +2,14 @@
   "name": "marquez-typescript",
   "version": "0.1.0",
   "description": "Marquez, the OpenLineage metadata server, in TypeScript: REST and GraphQL APIs, lineage graph, web UI, PostgreSQL or embedded storage.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lakehouse-Typescript/marquez-typescript.git"
+  },
+  "homepage": "https://github.com/Lakehouse-Typescript/marquez-typescript#readme",
+  "bugs": {
+    "url": "https://github.com/Lakehouse-Typescript/marquez-typescript/issues"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
