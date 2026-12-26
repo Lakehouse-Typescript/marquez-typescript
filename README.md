@@ -1,10 +1,8 @@
-# marquez-typescript
+# Marquez TypeScript — OpenLineage metadata and lineage graphs
 
-Node.js 22.15.0+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+Collect OpenLineage events and trace how jobs connect datasets with a TypeScript implementation of Marquez. Explore [OpenLineage](https://openlineage.io) metadata through the [Marquez](https://marquezproject.ai) web UI, REST API, or GraphQL. Run in memory or store events in PostgreSQL.
 
-Collect [OpenLineage](https://openlineage.io) events and explore how jobs connect
-datasets. Use [Marquez](https://marquezproject.ai) in memory, start the HTTP
-server and web UI, or connect to PostgreSQL. Query metadata through REST or GraphQL.
+Node.js 22.15.0+ · [`marquez-typescript` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
 [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Web UI](#start-a-server) · [Send events](#send-events) · [Development](#development) · [License](#license)
 

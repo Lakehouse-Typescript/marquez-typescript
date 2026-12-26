@@ -1,4 +1,6 @@
-# Marquez features
+# Marquez TypeScript features
+
+[Quick start](README.md#quick-start) · [marquez-typescript](README.md)
 
 ## Collect lineage
 
