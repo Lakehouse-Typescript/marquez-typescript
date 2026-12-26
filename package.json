@@ -1,6 +1,6 @@
 {
   "name": "marquez-typescript",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Collect OpenLineage events and trace how jobs connect datasets with a TypeScript implementation of Marquez.",
   "repository": {
     "type": "git",
