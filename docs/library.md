@@ -10,6 +10,35 @@
 | `marquez-typescript/postgres` | `PostgresDatabase` |
 | `marquez-typescript/pglite` | `PgliteDatabase` |
 
+## Faster startup for isolated tests
+
+For a suite that creates many independent in-memory servers, bootstrap an empty
+PGlite database and run the migrations once. Reuse its snapshot for each test.
+Each open gets its own data and still checks the migration history.
+
+```ts
+import { Marquez } from 'marquez-typescript';
+import { PgliteDatabase } from 'marquez-typescript/pglite';
+
+const template = await PgliteDatabase.createTemplate();
+
+async function startTestServer() {
+  const database = await PgliteDatabase.open('memory://', { loadDataDir: template });
+  return Marquez.create({ database });
+}
+
+const app = await startTestServer();
+try {
+  // Use app.fetch in this test.
+} finally {
+  await app.close();
+}
+```
+
+The snapshot costs about 41 MiB with PGlite 0.6.4. Generate it for the current
+suite and discard it after the run. For a single server, use the ordinary
+`PgliteDatabase.open()` path to avoid creating an extra database.
+
 ## The server
 
 `Marquez.create` creates or updates the tables and gives you a server without a port.

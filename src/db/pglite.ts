@@ -52,6 +52,21 @@ export class PgliteDatabase implements Database {
     this.pglite = pglite;
   }
 
+  /**
+   * Bootstrap an empty, migrated database once for a test suite. Pass the result
+   * as loadDataDir to open independent in-memory databases with the same schema.
+   */
+  static async createTemplate(): Promise<Blob> {
+    const { migrate } = await import('./migrate.ts');
+    const database = await PgliteDatabase.open();
+    try {
+      await migrate(database);
+      return await database.pglite.dumpDataDir('none');
+    } finally {
+      await database.close();
+    }
+  }
+
   /** Opens a database. `dataDir` is a folder, `idb://name` in a browser or `memory://`. */
   static async open(dataDir = 'memory://', options: PGliteOptions = {}): Promise<PgliteDatabase> {
     const { PGlite } = await import('@electric-sql/pglite').catch((cause: unknown) => {
