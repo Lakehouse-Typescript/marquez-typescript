@@ -18,6 +18,11 @@ import { consoleLogger } from './console-logger.ts';
 import { BYTES_PER_EVENT, generateEvents } from './generate.ts';
 import { openDatabase, startServer } from './server.ts';
 
+const invokedName = process.argv[1]?.split(/[\\/]/).pop();
+const cliName = invokedName === 'marquez-ts' || invokedName === 'marquez-typescript'
+  ? invokedName
+  : 'marquez';
+
 /** The command line has a mistake. */
 class UsageError extends Error {}
 
@@ -212,15 +217,15 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 
 function usage(): string {
   const width = Math.max(...Object.keys(COMMANDS).map((name) => name.length)) + 2;
-  return `Usage: marquez [command] [options]
+  return `Usage: ${cliName} [command] [options]
 
 Without a command it starts the server.
 
 Commands:
 ${Object.entries(COMMANDS).map(([name, { help }]) => `  ${name.padEnd(width)}${help}`).join('\n')}
 
-  marquez <command> --help   shows the options of a command
-  marquez --version          shows the version`;
+  ${cliName} <command> --help   shows the options of a command
+  ${cliName} --version          shows the version`;
 }
 
 function usageOf(name: string, { help, argument, options }: Command): string {
@@ -230,7 +235,7 @@ function usageOf(name: string, { help, argument, options }: Command): string {
   ]);
   const width = Math.max(0, ...lines.map(([left]) => left!.length)) + 2;
   const configHelp = `\n\nThe configuration is ${CONFIG} in this folder, or the file that MARQUEZ_CONFIG names, unless you give one.\nWithout any, the server uses an embedded database in ./marquez-data.`;
-  return `Usage: marquez ${name}${lines.length > 0 ? ' [options]' : ''}${argument ? ` [${argument}]` : ''}
+  return `Usage: ${cliName} ${name}${lines.length > 0 ? ' [options]' : ''}${argument ? ` [${argument}]` : ''}
 
 ${help}${lines.length > 0 ? `\n\nOptions:\n${lines.map(([left, right]) => left!.padEnd(width) + right!).join('\n')}` : ''}${argument ? configHelp : ''}`;
 }
@@ -238,7 +243,7 @@ ${help}${lines.length > 0 ? `\n\nOptions:\n${lines.map(([left, right]) => left!.
 async function main(args: readonly string[]): Promise<void> {
   const [first, ...rest] = args;
   if (first === '--help' || first === '-h' || first === 'help') return say(usage());
-  if (first === '--version' || first === '-v') return say(`marquez-typescript ${VERSION} (Marquez ${MARQUEZ_VERSION})`);
+  if (first === '--version' || first === '-v') return say(`${cliName} ${VERSION} (Marquez ${MARQUEZ_VERSION})`);
   const name = first ?? 'server';
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name]! : undefined;
   if (!command) throw new UsageError(`There is no command '${name}'\n\n${usage()}`);

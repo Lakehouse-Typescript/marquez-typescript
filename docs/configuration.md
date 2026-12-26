@@ -134,4 +134,4 @@ They are accepted, so your file works as it is. Metrics are always at `/metrics`
 | `metadata` | writes events of made-up jobs to a file |
 | `seed` | sends the events of a file to a server |
 
-`marquez-typescript <command> --help` shows the options.
+`marquez <command> --help` shows the options.

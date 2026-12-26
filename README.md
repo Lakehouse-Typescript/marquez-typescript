@@ -39,6 +39,8 @@ and read its name back from Marquez. The example runs in memory.
 
 ## Start a server
 
+The installed command is `marquez`. Its aliases are `marquez-ts` and `marquez-typescript`.
+
 Run the CLI from your project directory. The default ports are 5000 for the UI
 and API and 5001 for health checks.
 

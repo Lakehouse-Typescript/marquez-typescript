@@ -17,6 +17,7 @@
   },
   "bin": {
     "marquez": "./dist/cli/main.js",
+    "marquez-ts": "./dist/cli/main.js",
     "marquez-typescript": "./dist/cli/main.js"
   },
   "exports": {

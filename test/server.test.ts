@@ -126,7 +126,7 @@ const run = (...args: string[]) =>
 describe.concurrent('the command line', () => {
   it('explains itself', async ({ expect }) => {
     expect(await run('--help')).toMatchObject({ code: 0, out: expect.stringContaining('db-retention') });
-    expect(await run('--version')).toMatchObject({ code: 0, out: expect.stringMatching(/^marquez-typescript \d/) });
+    expect(await run('--version')).toMatchObject({ code: 0, out: expect.stringMatching(/^marquez \d/) });
   });
 
   it('says what is wrong', async ({ expect }) => {
