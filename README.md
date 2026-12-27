@@ -128,6 +128,12 @@ console.log(`${items.length} of ${totalCount} jobs`);
 for await (const job of marquez.listJobs('shop')) console.log(job.name, job.latestRun?.state);
 ```
 
+Use `marquez.with({ signal: controller.signal })` to scope a listing to an
+`AbortController`. Calling `controller.abort()` cancels a pending response and
+stops iteration before the next item, even within a page already in memory.
+When constructing a `Listing` directly, pass the signal as the third argument
+to `new Listing(load, { limit: 10 }, controller.signal)`.
+
 Errors say what happened:
 
 ```ts
