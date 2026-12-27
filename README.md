@@ -15,7 +15,9 @@ npm install marquez-typescript
 ```
 
 Save `shop.mjs` in the same directory and run `node shop.mjs`. It creates a namespace
-in memory, reads it through the client, and prints `Ada`. The example uses the
+in memory, reads it through the client, and prints `Ada`. The first page of names
+includes `shop`. Use `getNamespace` for a known name and `listNamespaces` to
+browse a page at a time. The example uses the
 optional PGlite dependency installed by npm by default. Passing `app.fetch`
 to the client keeps requests in process. Use this setup to test several
 lineage events in one application instance, then close it in `finally`.
@@ -29,6 +31,8 @@ try {
   const client = new MarquezClient({ fetch: app.fetch });
   await client.createNamespace('shop', { ownerName: 'Ada' });
   console.log((await client.getNamespace('shop')).ownerName);
+  const { items } = await client.listNamespaces({ limit: 10 }).page();
+  console.log(items.map(({ name }) => name));
 } finally {
   await app.close();
 }
