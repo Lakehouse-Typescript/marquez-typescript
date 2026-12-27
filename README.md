@@ -224,6 +224,16 @@ npm run build
 
 Set `MARQUEZ_TEST_POSTGRES=postgres://user:password@localhost:5432/postgres` to test with PostgreSQL as well.
 
+### Replay run events out of order
+
+A delayed `START` can provide an earlier start time than a `RUNNING` event.
+The ingestion tests check the recorded start, duration and latest run shown
+for each job.
+
+```sh
+npx --no-install vitest run test/ingest.test.ts
+```
+
 ## License
 
 Apache-2.0. The SQL migrations and the web UI come from the [Marquez project](https://github.com/MarquezProject/marquez). See [NOTICE](NOTICE).
