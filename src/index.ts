@@ -15,3 +15,4 @@ export { Marquez } from './server/marquez.ts';
 export type { MarquezOptions } from './server/marquez.ts';
 export type { Metrics } from './server/metrics.ts';
 export { MARQUEZ_VERSION, VERSION } from './version.ts';
+export { isMarquezError } from './error-catalog.ts';

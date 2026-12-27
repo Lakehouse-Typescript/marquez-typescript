@@ -209,9 +209,10 @@ You need Node.js 22.15, Bun 1.2 or Deno 2 or newer, and PostgreSQL 14 or newer f
 
 ## Handle errors
 
-Import `MarquezError` and `isMarquezError` from
-`marquez-typescript/errors`. Use `isMarquezError(error, 'NOT_FOUND')` to narrow a caught value and its
-`code` in TypeScript. The guard checks the error class and the exact code.
+Import `MarquezError` and `isMarquezError` from `marquez-typescript` or
+`marquez-typescript/errors`. Use `isMarquezError(error, 'NOT_FOUND')` to
+narrow a caught value and its `code` in TypeScript. The guard checks the error
+class and the exact code.
 
 ## Development
 
