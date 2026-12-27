@@ -16,7 +16,9 @@ npm install marquez-typescript
 
 Save `shop.mjs` in the same directory and run `node shop.mjs`. It creates a namespace
 in memory, reads it through the client, and prints `Ada`. The example uses the
-optional PGlite dependency installed by npm by default.
+optional PGlite dependency installed by npm by default. Passing `app.fetch`
+to the client keeps requests in process. Use this setup to test several
+lineage events in one application instance, then close it in `finally`.
 
 ```js
 import { Marquez, MarquezClient } from 'marquez-typescript';
