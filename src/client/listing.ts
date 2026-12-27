@@ -24,17 +24,24 @@ export class Listing<Item> implements AsyncIterable<Item> {
   private readonly load: (page: { limit: number; offset: number }) => Promise<ItemPage<Item>>;
   private readonly limit: number;
   private readonly offset: number;
+  private readonly signal: AbortSignal | undefined;
 
-  constructor(load: (page: { limit: number; offset: number }) => Promise<ItemPage<Item>>, { limit = 100, offset = 0 }: PageOptions) {
+  constructor(
+    load: (page: { limit: number; offset: number }) => Promise<ItemPage<Item>>,
+    { limit = 100, offset = 0 }: PageOptions,
+    signal?: AbortSignal,
+  ) {
     if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('limit must be a non-negative safe integer');
     if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError('offset must be a non-negative safe integer');
     this.load = load;
     this.limit = limit;
     this.offset = offset;
+    this.signal = signal;
   }
 
   /** Request exactly one page at the configured offset, including a metadata-only page. */
   page(): Promise<ItemPage<Item>> {
+    if (this.signal?.aborted) return Promise.reject(this.signal.reason);
     return this.load({ limit: this.limit, offset: this.offset });
   }
 
@@ -44,8 +51,12 @@ export class Listing<Item> implements AsyncIterable<Item> {
     if (limit === 0) return;
     let offset = this.offset;
     for (;;) {
+      this.signal?.throwIfAborted();
       const { items, totalCount } = await this.load({ limit, offset });
-      yield* items;
+      for (const item of items) {
+        this.signal?.throwIfAborted();
+        yield item;
+      }
       if (items.length === 0) return;
       offset += items.length;
       if (totalCount === undefined ? items.length < limit : offset >= totalCount) return;

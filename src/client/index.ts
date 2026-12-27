@@ -424,7 +424,7 @@ export class MarquezClient {
       const { totalCount, [name]: items } = await this.get<{ totalCount?: number } & Record<string, unknown>>(target, { ...query, ...range });
       return { items: items as Item[], totalCount };
     };
-    return new Listing(load, page);
+    return new Listing(load, page, this.options.signal);
   }
 
   private async request<T>(method: string, target: string, query: Query = {}, body?: unknown): Promise<T> {
@@ -465,8 +465,11 @@ export class MarquezClient {
     const late = new MarquezError('TIMEOUT', `${request.method} ${url} had no answer after ${timeout} ms`);
     const timer = timeout > 0 ? setTimeout(() => controller.abort(late), timeout) : undefined;
     try {
-      const response = await Promise.race([this.send(new Request(url, { ...request, signal: controller.signal })), stopped]);
-      return { status: response.status, text: await Promise.race([response.text(), stopped]) };
+      const exchange = this.send(new Request(url, { ...request, signal: controller.signal })).then(async (response) => ({
+        status: response.status,
+        text: await responseText(response, controller.signal),
+      }));
+      return await Promise.race([exchange, stopped]);
     } catch (error) {
       if (controller.signal.aborted) throw controller.signal.reason;
       throw new MarquezError('NETWORK_ERROR', `${request.method} ${url} failed: ${reasonOf(error)}`, { cause: error });
@@ -476,6 +479,29 @@ export class MarquezClient {
       // A request that ended does not wait for this any more.
       stopped.catch(() => undefined);
     }
+  }
+}
+
+/** A custom fetch can return a live body even after its request was canceled. */
+async function responseText(response: Response, signal: AbortSignal): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const cancel = (): void => { void reader.cancel(signal.reason).catch(() => undefined); };
+  const decoder = new TextDecoder();
+  let text = '';
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    if (signal.aborted) cancel();
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) return text + decoder.decode();
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    reader.releaseLock();
   }
 }
 

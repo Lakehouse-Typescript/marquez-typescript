@@ -1,12 +1,16 @@
 # Configuration
 
-`marquez-typescript` reads the `marquez.yml` of Marquez. It takes the file that you name, or the one of `MARQUEZ_CONFIG`, or `marquez.yml` in the current folder. Without a file it uses the environment and sensible defaults.
+The CLI uses the file you name on the command line. Otherwise it uses
+`MARQUEZ_CONFIG`, then `marquez.yml` in the current directory if present.
+The [environment settings](#without-a-file) apply when you start without a file.
+
+With the package installed locally,
+run `npx marquez check marquez.yml` to validate a file before startup.
+From a built source checkout, run the equivalent command below.
 
 ```sh
 node dist/cli/main.js check marquez.yml
 ```
-
-checks a file and names the setting that needs a change.
 
 ## Without a file
 
@@ -121,7 +125,11 @@ At the start the server waits up to ten seconds for the database. `flyway.connec
 
 ### metrics and sentry
 
-They are accepted, so your file works as it is. Metrics are always at `/metrics` of the admin port, and errors go to the log.
+The server accepts both configuration sections and logs errors locally.
+Point a Prometheus scrape job at the admin listener's `/metrics` endpoint.
+With the default environment settings, the URL is `http://localhost:5001/metrics`.
+After sending an OpenLineage event, look for `marquez_lineage_events_total`
+with its `type` and `result` labels.
 
 ## Commands
 

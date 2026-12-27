@@ -35,13 +35,13 @@ try {
 }
 ```
 
-The snapshot costs about 41 MiB with PGlite 0.6.4. Generate it for the current
-suite and discard it after the run. For a single server, use the ordinary
-`PgliteDatabase.open()` path to avoid creating an extra database.
+The snapshot uses about 41 MiB with PGlite 0.6.4. Generate it for the current suite
+and discard it after the run. For one server, call `PgliteDatabase.open()` directly
+to create a single database.
 
 ## The server
 
-`Marquez.create` creates or updates the tables and gives you a server without a port.
+`Marquez.create` creates or updates the tables and returns an application you can use in process or bind to a port.
 
 ```ts
 import { Marquez, OpenSearch } from 'marquez-typescript';
@@ -166,13 +166,13 @@ console.log(stats.map(({ startInterval, fail }) => `${startInterval}: ${fail}`))
 
 `marquez.with({ signal })` is the same client with other options, for one call or many.
 
-| `error.code` | |
+| `error.code` | Next step |
 |---|---|
-| `NOT_FOUND` | what you asked for does not exist |
-| `INVALID_REQUEST` | the server names every problem in `error.errors` |
-| `UNAUTHORIZED` | the proxy in front of the server wants credentials |
-| `UNAVAILABLE` | the server or its search index is down |
-| `SERVER_ERROR` | the server failed |
-| `GRAPHQL_ERROR` | the query has errors |
-| `NETWORK_ERROR` | the server could not be reached |
-| `TIMEOUT` | the answer took too long |
+| `NOT_FOUND` | Verify the namespace and resource identifier. |
+| `INVALID_REQUEST` | Use `error.errors` to correct the request fields. |
+| `UNAUTHORIZED` | Supply the credentials required by the proxy. |
+| `UNAVAILABLE` | Check the server and search index readiness. |
+| `SERVER_ERROR` | Review the server log for the request. |
+| `GRAPHQL_ERROR` | Check the query and variables against the GraphQL schema. |
+| `NETWORK_ERROR` | Verify the server address and connectivity. |
+| `TIMEOUT` | Compare the response time with the configured deadline. |

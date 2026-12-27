@@ -1,6 +1,46 @@
 import { expect, it } from 'vitest';
 import { Listing, MarquezClient } from '../src/client/index.ts';
 
+it('stops before yielding more items buffered in a canceled page', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const client = new MarquezClient({
+    signal: controller.signal,
+    fetch: async () => {
+      calls++;
+      return Response.json({ namespaces: [{ name: 'one' }, { name: 'two' }], totalCount: 4 });
+    },
+  });
+  const listing = client.listNamespaces({ limit: 2 });
+  const items = listing[Symbol.asyncIterator]();
+  expect((await items.next()).value).toEqual({ name: 'one' });
+  controller.abort(new Error('stopped'));
+  await expect(items.next()).rejects.toBe(controller.signal.reason);
+  await expect(listing.page()).rejects.toBe(controller.signal.reason);
+  expect(calls).toBe(1);
+});
+
+it('releases stalled response bodies and responses arriving after cancellation', async () => {
+  for (const late of [false, true]) {
+    const controller = new AbortController();
+    let canceled: unknown;
+    const body = new ReadableStream<Uint8Array>({
+      pull() { controller.abort(new Error('reading')); },
+      cancel(reason) { canceled = reason; return new Promise<void>(() => undefined); },
+    }, { highWaterMark: 0 });
+    const client = new MarquezClient({
+      signal: controller.signal,
+      fetch: async () => {
+        if (late) controller.abort(new Error('request'));
+        return new Response(body);
+      },
+    });
+    await expect(client.listNamespaces().page()).rejects.toThrow(late ? 'request' : 'reading');
+    expect(canceled).toBe(controller.signal.reason);
+    expect(body.locked).toBe(false);
+  }
+});
+
 it('checks page bounds and timer ranges before a request', () => {
   const client = new MarquezClient();
   for (const invalid of [-1, 0.25, NaN, Infinity, 2 ** 53]) {

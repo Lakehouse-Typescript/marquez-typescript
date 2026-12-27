@@ -32,8 +32,8 @@ The first clean-up of old metadata adds six indexes whose names end in `_retenti
 
 ### Answers
 
-- A request that has a mistake gets status 400 or 422 and a message that names the field. Marquez answers 500 for JSON that it cannot read.
-- A node id that is not valid is answered with 404 and a hint. Column lineage of a `run:` node gets 400.
+- For HTTP 400 or 422, use the field named in the response to correct the request. Upstream Marquez returns HTTP 500 for malformed JSON.
+- For an invalid node ID, HTTP 404 includes a hint. Column lineage requests require a supported node type. A `run:` node returns HTTP 400.
 - `Location` of a new run is the full URL.
 - Renamed jobs redirect with their query string.
 - Request bodies can be compressed with gzip or deflate, and long answers are compressed.

@@ -4,7 +4,7 @@ Collect OpenLineage events and trace how jobs connect datasets with a TypeScript
 
 Node.js 22.15.0+ · [`marquez-typescript` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
-[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Web UI](#start-a-server) · [Send events](#send-events) · [Development](#development) · [License](#license)
+[Quick start](#quick-start) · [Embedded use](#put-it-into-your-app) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Web UI](#start-a-server) · [Send events](#send-events) · [Development](#development) · [License](#license)
 
 ## Quick start
 
@@ -14,13 +14,14 @@ Install the package in your project.
 npm install marquez-typescript
 ```
 
-Save `shop.mjs` in the same directory and run `node shop.mjs`. It creates a namespace
-in memory, reads it through the client, and prints `Ada`. The first page of names
-includes `shop`. Use `getNamespace` for a known name and `listNamespaces` to
-browse a page at a time. The example uses the
-optional PGlite dependency installed by npm by default. Passing `app.fetch`
-to the client keeps requests in process. Use this setup to test several
-lineage events in one application instance, then close it in `finally`.
+Save the example as `shop.mjs` in your project and run `node shop.mjs`.
+The first line prints the owner, `Ada`. The next line lists the first page
+of namespaces, including `shop`.
+
+The example uses PGlite, an optional dependency included by default in an npm
+install. Passing `app.fetch` to `MarquezClient` keeps requests in process.
+Reuse the same application to test a sequence of lineage events and close it
+in `finally`.
 
 ```js
 import { Marquez, MarquezClient } from 'marquez-typescript';
@@ -45,8 +46,9 @@ and read its name back from Marquez. The example runs in memory.
 
 The installed command is `marquez`. Its aliases are `marquez-ts` and `marquez-typescript`.
 
-Run the CLI from your project directory. The default ports are 5000 for the UI
-and API and 5001 for health checks.
+Run the CLI from your project directory. The UI and API share port `5000` by
+default, and health checks use port `5001`. If another local service already
+uses port `5000`, the [in-process example](#quick-start) runs independently of both ports.
 
 ```sh
 npx marquez
@@ -61,7 +63,7 @@ and start the server with the matching host, database, and user.
 POSTGRES_HOST=localhost POSTGRES_DB=marquez POSTGRES_USER=marquez npx marquez
 ```
 
-With the configuration file of Marquez:
+To use a Marquez configuration file, start the server with its path.
 
 ```sh
 npx marquez server marquez.yml
@@ -101,6 +103,13 @@ await marquez.emit({
 ```
 
 Events of the [openlineage](https://www.npmjs.com/package/openlineage) package fit in as they are.
+
+### Run event validation
+
+Set `strictRunEvents: true` in the server YAML or the options for
+`Marquez.create` to require a UUID run ID and a standard uppercase event type.
+The server validates both fields before ingestion and returns HTTP 422 for
+values outside that format. The default accepts external run identifiers.
 
 ## Ask questions
 
@@ -169,7 +178,7 @@ process.once('SIGTERM', async () => {
 
 ## Use it in tests
 
-The whole server in memory, without a port:
+Run the server in memory and send requests directly to the application.
 
 ```ts
 import { Marquez, MarquezClient } from 'marquez-typescript';
@@ -241,10 +250,3 @@ Apache-2.0. The SQL migrations and the web UI come from the [Marquez project](ht
 
 [lh-pkg]: https://www.npmjs.com/package/marquez-typescript
 [lh-hub]: https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs
-
-### Run event validation
-
-Set `strictRunEvents: true` in the server YAML or the options for
-`Marquez.create` to require a UUID run ID and a standard uppercase event type.
-Invalid runs return HTTP 422 before ingestion. The default keeps compatibility
-with producers that supply external run identifiers.
