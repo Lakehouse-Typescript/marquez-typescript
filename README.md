@@ -2,7 +2,7 @@
 
 Trace a dataset back to the jobs that produced it. Collect OpenLineage events in Node.js, store them in memory or PostgreSQL, and explore the graph through the Marquez UI, REST API or GraphQL.
 
-Node.js 22.15+ · [`marquez-typescript` on npm](https://www.npmjs.com/package/marquez-typescript) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 22.15+ · [`marquez-typescript` on npm](https://www.npmjs.com/package/marquez-typescript) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Quick start
 
