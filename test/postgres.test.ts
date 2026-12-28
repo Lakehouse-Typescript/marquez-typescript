@@ -4,7 +4,7 @@ import { migrate } from '../src/db/migrate.ts';
 import { PostgresDatabase } from '../src/db/postgres.ts';
 import type { PostgresOptions } from '../src/db/postgres.ts';
 import { Marquez, MarquezClient } from '../src/index.ts';
-import { runEvent, schemaOf, uuid } from './support.ts';
+import { facet, runEvent, schemaOf, uuid } from './support.ts';
 
 /** For example `postgres://marquez:marquez@localhost:5432/postgres`. The tests make a database of their own there. */
 const url = process.env['MARQUEZ_TEST_POSTGRES'];
@@ -41,6 +41,19 @@ describe.skipIf(url === undefined)('PostgreSQL', () => {
     expect((await client.listDatasets('db').page()).totalCount).toBe(3);
     expect(await client.getRun(uuid(60))).toMatchObject({ state: 'COMPLETED' });
     expect(database.stats).toMatchObject({ waiting: 0 });
+  });
+
+  it('publishes the newest schema when producers race to create and update a dataset', async () => {
+    const client = new MarquezClient({ fetch: (await Marquez.create({ database })).fetch });
+    const events = [9, 1, 6, 3, 12, 11, 7, 2, 5, 4, 10, 8].map(n => runEvent({
+      at: new Date(Date.UTC(2026, 0, n)).toISOString(), job: `writer-${n}`, run: 200 + n,
+      outputs: { shared: { schema: schemaOf(`column_${n}`), documentation: facet({ description: `v${n}` }) } },
+    }));
+    await Promise.all(events.map(event => client.emit(event)));
+    expect(await client.getDataset('db', 'shared')).toMatchObject({
+      fields: [{ name: 'column_12' }], description: 'v12', lastModifiedAt: '2026-01-12T00:00:00Z',
+    });
+    expect((await client.listDatasetVersions('db', 'shared').page()).totalCount).toBe(events.length);
   });
 
   it('undoes a transaction that fails', async () => {

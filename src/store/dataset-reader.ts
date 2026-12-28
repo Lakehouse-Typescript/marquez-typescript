@@ -135,7 +135,8 @@ function toFoundDataset(row: Row): FoundDataset {
 }
 
 async function withColumnLineage(db: Queryable, found: readonly FoundDataset[]): Promise<Dataset[]> {
-  const lineage = await findColumnLineage(db, found.map(({ uuid }) => uuid));
+  // Keep the summary on the version read above, even when another run publishes between queries.
+  const lineage = await findColumnLineage(db, found.flatMap(({ dataset }) => dataset.currentVersion ?? []));
   return found.map(({ uuid, dataset }) => ({ ...dataset, columnLineage: lineage.get(uuid) ?? null }));
 }
 

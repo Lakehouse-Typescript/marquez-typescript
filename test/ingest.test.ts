@@ -62,6 +62,115 @@ describe('runs', () => {
 });
 
 describe('datasets', () => {
+  const metadata = (at: string, facets: Partial<ReturnType<typeof documented>>) => createDatasetEvent({
+    producer: 'https://example.com', eventTime: at, dataset: { namespace: 'db', name: 'orders', facets },
+  });
+  const documented = (description: string, ...names: string[]) => ({
+    documentation: facet({ description }), schema: schemaOf(...names),
+  });
+
+  it('keeps late dataset events in history and publishes newer metadata with the same schema', async () => {
+    const current = metadata('2026-01-02T00:00:00Z', documented('Orders', 'id', 'total'));
+    await client.emit(current);
+    const { currentVersion } = await client.getDataset('db', 'orders');
+    const later = metadata('2026-01-04T00:00:00Z', { documentation: facet({ description: 'Paid orders' }) });
+    const late = metadata('2026-01-03T00:00:00Z', documented('Delayed', 'id'));
+    expect((await server.marquez.ingestBatch([later, late, current])).summary.successful).toBe(3);
+    expect(await client.getDataset('db', 'orders')).toMatchObject({
+      currentVersion, fields: [{ name: 'id' }, { name: 'total' }], description: 'Paid orders',
+      lastModifiedAt: later.eventTime, facets: { documentation: { description: 'Paid orders' } },
+    });
+    const versions = await client.listDatasetVersions('db', 'orders').all();
+    expect(versions.map(({ fields }) => fields.map(({ name }) => name))).toEqual([['id'], ['id', 'total']]);
+    await client.emit(metadata('2026-01-05T00:00:00Z', { schema: schemaOf() }));
+    expect(await client.getDataset('db', 'orders')).toMatchObject({ fields: [], description: 'Paid orders' });
+  });
+
+  it('orders publications per dataset across writers and preserves descriptions on sparse reads', async () => {
+    const schema = (description: string) => facet({ fields: [{ name: 'id', type: 'VARCHAR', description }] });
+    const latest = runEvent({ job: 'sales', at: '2026-01-03T00:00:00.000002Z', outputs: {
+      orders: { schema: schema('Order ID'), documentation: facet({ description: 'Orders' }) },
+    } });
+    await client.emit(latest);
+    const { currentVersion, updatedAt } = await client.getDataset('db', 'orders');
+    await client.emit(runEvent({ job: 'archive', run: 2, at: '2026-01-03T00:00:00.000001Z', outputs: {
+      orders: { schema: schema('Old ID'), documentation: facet({ description: 'Archive' }) },
+      receipts: documented('Receipts', 'qty'),
+    } }));
+    expect(await client.getDataset('db', 'receipts')).toMatchObject({ description: 'Receipts', fields: [{ name: 'qty' }] });
+    expect((await client.listDatasetVersions('db', 'orders').all()).map(v => v.createdByRun?.id)).toEqual([uuid(1), uuid(2)]);
+    expect((await client.getDataset('db', 'orders')).updatedAt).toEqual(updatedAt);
+    await client.emit(runEvent({ run: 3, job: 'consumer', at: '2026-01-04T00:00:00Z', inputs: { orders: {} } }));
+    await client.emit(runEvent({ run: 4, job: 'delayed-reader', at: '2026-01-01T00:00:00Z', inputs: { orders: documented('Old', 'legacy') } }));
+    expect(await client.getDataset('db', 'orders')).toMatchObject({
+      currentVersion, description: 'Orders', lastModifiedAt: latest.eventTime,
+      fields: [{ name: 'id', description: 'Order ID' }], facets: { documentation: { description: 'Orders' } },
+    });
+    await client.emit(metadata('2026-01-03T01:00:00Z', documented('Updated', 'id', 'price')));
+    expect(await client.getDataset('db', 'orders')).toMatchObject({
+      fields: [{ name: 'id', description: 'Order ID' }, { name: 'price' }], description: 'Updated',
+    });
+  });
+
+  it('uses completion time for outputs reported at start and retains later publications on replay', async () => {
+    const started = runEvent({ type: 'START', at: '2026-01-01T00:00:00Z', outputs: { orders: { schema: schemaOf('id') } } });
+    const completed = runEvent({ at: '2026-01-03T00:00:00Z' });
+    await client.emit(started);
+    await client.emit(completed);
+    await client.emit(metadata('2026-01-02T00:00:00Z', documented('Older', 'old')));
+    expect(await client.getDataset('db', 'orders')).toMatchObject({ fields: [{ name: 'id' }], lastModifiedAt: completed.eventTime });
+    await client.emit(metadata('2026-01-04T00:00:00Z', documented('Newer', 'new')));
+    await client.emit(completed);
+    expect(await client.getDataset('db', 'orders')).toMatchObject({ fields: [{ name: 'new' }], description: 'Newer' });
+  });
+
+  it('keeps the producer when its read of the same table arrives after completion', async () => {
+    const orders = documented('Orders', 'id');
+    await client.emit(runEvent({ at: '2026-01-02T00:00:00Z', outputs: { orders } }));
+    await client.emit(runEvent({ at: '2026-01-01T00:00:00Z', type: 'START', inputs: { orders } }));
+    expect(await client.listDatasetVersions('db', 'orders').all()).toMatchObject([{ createdByRun: { id: uuid(1) } }]);
+  });
+
+  it('fills in the first publication when a downstream read arrives first', async () => {
+    await client.emit(runEvent({ job: 'read', run: 2, at: '2026-01-02T00:00:00Z', inputs: { orders: {} } }));
+    await client.emit(runEvent({ at: '2026-01-01T00:00:00Z', outputs: { orders: documented('Orders', 'id') } }));
+    expect(await client.getDataset('db', 'orders')).toMatchObject({
+      description: 'Orders', fields: [{ name: 'id' }], lastModifiedAt: '2026-01-01T00:00:00Z',
+    });
+  });
+
+  it('keeps a manual update through delayed completions and accepts the next publication', async () => {
+    await client.emit(runEvent({ at: '2000-01-01T00:00:00Z', outputs: { orders: documented('Old', 'old') } }));
+    const manual = await client.createDataset('db', 'orders', {
+      sourceName: 'default', description: 'Manual', fields: [{ name: 'manual', type: 'VARCHAR' }],
+    });
+    expect(manual.lastModifiedAt).toEqual(manual.updatedAt);
+    await client.completeRun(uuid(1), '2001-01-01T00:00:00Z');
+    await client.emit(metadata('2002-01-01T00:00:00Z', documented('Delayed', 'delayed')));
+    expect(await client.getDataset('db', 'orders')).toMatchObject({
+      currentVersion: manual.currentVersion, lastModifiedAt: manual.updatedAt, description: 'Manual', fields: manual.fields,
+    });
+    const later = new Date(Date.parse(manual.updatedAt) + 60_000).toISOString();
+    await client.emit(metadata(later, documented('Next', 'next')));
+    expect(await client.getDataset('db', 'orders')).toMatchObject({ description: 'Next', fields: [{ name: 'next' }] });
+  });
+
+  it('carries a schema from the same run into a sparse completion and recognizes existing publications', async () => {
+    await client.emit(metadata('2026-01-01T00:00:00Z', documented('Orders', 'id')));
+    await client.emit(runEvent({ type: 'START', at: '2026-01-02T00:00:00Z', outputs: { orders: { schema: schemaOf('id', 'total') } } }));
+    await client.emit(runEvent({ at: '2026-01-04T01:00:00+01:00', outputs: { orders: {} } }));
+    const current = await client.getDataset('db', 'orders');
+    expect(current).toMatchObject({
+      fields: [{ name: 'id' }, { name: 'total' }], description: 'Orders', lastModifiedAt: '2026-01-04T00:00:00Z',
+    });
+    // Existing installations have the publication time on the producing run.
+    await server.database.query('UPDATE datasets SET last_modified_at = NULL');
+    await client.emit(metadata('2026-01-03T00:00:00Z', documented('Old', 'old')));
+    expect(await client.getDataset('db', 'orders')).toMatchObject({
+      currentVersion: current.currentVersion, fields: current.fields, description: current.description,
+    });
+  });
+
   it('get a version for every run that writes them', async () => {
     await client.emit(runEvent({ run: 1, outputs: { orders: { schema: schemaOf('id') } } }));
     await client.emit(runEvent({ run: 2, at: '2026-01-01T13:00:00Z', outputs: { orders: { schema: schemaOf('id', 'total') } } }));

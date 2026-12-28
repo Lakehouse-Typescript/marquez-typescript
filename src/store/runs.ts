@@ -119,19 +119,6 @@ export async function setRunState(db: Queryable, runUuid: Uuid, state: RunState,
   else await recordRunState(db, runUuid, state, at);
 }
 
-const TOUCH_OUTPUTS = sql`
-  UPDATE datasets SET updated_at = :now, last_modified_at = :now
-  WHERE uuid IN (
-    SELECT d.uuid FROM datasets d
-    WHERE d.uuid IN (SELECT v.dataset_uuid FROM dataset_versions v WHERE v.run_uuid = :runUuid)
-    ORDER BY d.uuid FOR NO KEY UPDATE
-  )`;
-
-/** Records that a run has changed the datasets that it writes. */
-export async function touchOutputs(db: Queryable, runUuid: Uuid, at: Instant): Promise<void> {
-  await TOUCH_OUTPUTS.run(db, { runUuid, now: at });
-}
-
 const ADD_INPUTS = sql`
   INSERT INTO runs_input_mapping (run_uuid, dataset_version_uuid)
   SELECT :runUuid, v.uuid FROM unnest(:versions::uuid[]) AS v (uuid)

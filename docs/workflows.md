@@ -64,6 +64,18 @@ await marquez.emit({
 
 Events of the [openlineage](https://www.npmjs.com/package/openlineage) package fit in as they are.
 
+### Replay dataset updates
+
+Marquez uses `eventTime` to select the current dataset version across producing jobs
+and standalone dataset events. A batch job publishes its outputs at completion.
+A manual dataset `PUT` uses the server time. For equal timestamps, the last
+publication wins. Inspect `lastModifiedAt` with
+`getDataset` and follow earlier versions with `listDatasetVersions`.
+
+Send just the metadata that changed. A name-only read preserves the dataset
+description. An update that omits the schema keeps the known fields. Send
+`schema.fields: []` to publish an empty schema.
+
 ### Send a batch
 
 Use `POST /api/v1/lineage/batch` for a JSON array of run, job and dataset
@@ -137,6 +149,30 @@ try {
 ```
 
 GraphQL is at `/api/v1-beta/graphql`, and `marquez.graphql(query)` calls it.
+
+### Trace a reported value
+
+`getDataset` and `listDatasets` show the column lineage of each published version.
+For a report built from an earlier source version, `getColumnLineage` follows
+the exact versions the report read. Save the report's `currentVersion` to
+repeat the same lookup after a refresh.
+
+```ts
+import { datasetFieldNode, MarquezClient } from 'marquez-typescript/client';
+
+const client = new MarquezClient();
+const report = await client.getDataset('shop', 'daily_sales');
+const total = datasetFieldNode('shop', 'daily_sales', 'total');
+if (report.currentVersion) {
+  const { graph } = await client.getColumnLineage(`${total}#${report.currentVersion}`);
+  for (const node of graph) console.log(node.id, node.data.inputFields);
+}
+```
+
+A pinned graph includes a version in each field ID. In a current graph,
+Marquez adds version suffixes when two branches use different versions of
+the same field. Use `{ withDownstream: true }` on a current field to include
+published consumers of that version.
 
 ## Put it into your app
 

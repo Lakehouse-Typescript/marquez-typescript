@@ -10,14 +10,14 @@ import { randomUuid } from '../util/uuid.ts';
 import type { Uuid } from '../util/uuid.ts';
 import { findDataset, findDatasetRow, toFields } from './dataset-reader.ts';
 import {
-  addVersionFields, ensureSchemaVersions, ensureSymlinks, setCurrentVersions, upsertFields, upsertVersions, versionFields,
+  addVersionFields, ensureSchemaVersions, ensureSymlinks, setCurrentVersions, touchOutputs, upsertFields, upsertVersions, versionFields,
 } from './dataset-writer.ts';
 import { findJobRow, findJobWithRuns } from './job-reader.ts';
 import { findRunIo, linkRunToJobVersion, setCurrentJobVersion, upsertJob, upsertJobVersion, versionOfJob } from './job-writer.ts';
 import { ensureNamespace } from './namespaces.ts';
 import { jsonObjects, text, textOrNull } from './rows.ts';
 import { findRun } from './run-reader.ts';
-import { addRunInputs, ensureRunArgs, isDone, recordRunState, setRunState, touchOutputs, upsertRun } from './runs.ts';
+import { addRunInputs, ensureRunArgs, isDone, recordRunState, setRunState, upsertRun } from './runs.ts';
 import type { RunState } from './runs.ts';
 import { ensureSources, touchSources } from './sources.ts';
 import { tagDataset, tagFields } from './tags.ts';
@@ -57,14 +57,15 @@ export interface RunMeta {
 
 const UPSERT_DATASET = sql`
   INSERT INTO datasets (
-    uuid, type, created_at, updated_at, namespace_uuid, namespace_name, source_uuid, source_name, name, physical_name, description
+    uuid, type, created_at, updated_at, last_modified_at, namespace_uuid, namespace_name, source_uuid, source_name, name, physical_name, description
   )
   VALUES (
-    :uuid, :type, :now, :now, :namespaceUuid, :namespace, :sourceUuid, :sourceName, :name, :physicalName, :description
+    :uuid, :type, :now, :now, :now, :namespaceUuid, :namespace, :sourceUuid, :sourceName, :name, :physicalName, :description
   )
   ON CONFLICT (uuid) DO UPDATE SET
     type = EXCLUDED.type,
     updated_at = EXCLUDED.updated_at,
+    last_modified_at = EXCLUDED.last_modified_at,
     physical_name = EXCLUDED.physical_name,
     description = COALESCE(EXCLUDED.description, datasets.description),
     is_deleted = datasets.is_deleted AND EXCLUDED.description IS NULL,
@@ -288,7 +289,7 @@ export async function markRunAs(db: Database, runUuid: Uuid, state: RunState, at
     const { namespace, jobName } = (await findRun(tx, runUuid))!;
     await setRunState(tx, runUuid, state, at);
     const job = isDone(state) ? await findJobRow(tx, namespace, jobName) : undefined;
-    if (isDone(state)) await touchOutputs(tx, runUuid, at);
+    if (state === 'COMPLETED') await touchOutputs(tx, runUuid, at);
     if (job) {
       const io = await findRunIo(tx, runUuid);
       const version = await upsertJobVersion(tx, job, versionOfJob(job, io), io, at);

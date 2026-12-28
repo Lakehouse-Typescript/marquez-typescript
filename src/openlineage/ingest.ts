@@ -2,7 +2,7 @@ import type { Database, Queryable, Row } from '../db/driver.ts';
 import { transactionWithRetry } from '../db/retry.ts';
 import { ensureSources, touchSources } from '../store/sources.ts';
 import type { UsedSource } from '../store/sources.ts';
-import { findVersionDatasets, lockDatasets, setCurrentOutputs, setCurrentVersions, writeColumnLineage, writeDatasets } from '../store/dataset-writer.ts';
+import { findVersionDatasets, lockDatasets, publishDataset, setCurrentOutputs, writeColumnLineage, writeDatasets } from '../store/dataset-writer.ts';
 import type { ColumnLineageWrite, DatasetWrite, Transformation, WriteContext, WrittenDataset } from '../store/dataset-writer.ts';
 import { insertEvent } from '../store/events.ts';
 import { insertDatasetFacets, insertJobFacets, insertRunFacets } from '../store/facets.ts';
@@ -280,7 +280,8 @@ async function writeEventDatasets(
   const inputs = written.filter(({ write }) => write.isInput);
   if (runUuid !== null) {
     await addRunInputs(tx, runUuid, [...new Set(inputs.map((input) => input.versionUuid))]);
-    await writeColumnLineage(tx, runUuid, columnLineageOf(written), at);
+    const reported = written.filter(({ write }) => !write.isInput && write.dataset.facets?.columnLineage != null);
+    await writeColumnLineage(tx, runUuid, reported.map(item => item.versionUuid), columnLineageOf(reported), at);
   }
   await insertDatasetFacets(
     tx,
@@ -356,7 +357,7 @@ async function writeRunEvent(tx: Queryable, event: RunEvent, datasets: readonly 
   // The versions that a run wrote become the current ones when it completes. A stream does not wait for that.
   if (isCurrent) {
     const latest = new Map(written.filter(({ write }) => !write.isInput).map(({ uuid, versionUuid }) => [uuid, versionUuid]));
-    await setCurrentOutputs(tx, runUuid, [...latest.values()], now());
+    await setCurrentOutputs(tx, runUuid, [...latest.values()], at, now());
   }
 }
 
@@ -392,7 +393,7 @@ export async function updateModel(db: Database, received: OpenLineageEvent): Pro
     const shared = await prepare(db, received.event.dataset.namespace, datasets, at, null);
     await transactionWithRetry(db, async (tx) => {
       const [written] = await writeEventDatasets(tx, datasets, shared, null);
-      await setCurrentVersions(tx, [{ datasetUuid: written!.uuid, versionUuid: written!.versionUuid }], now());
+      await publishDataset(tx, written!, at, now());
       await touchSources(tx, shared.sources, at);
     });
     return;
