@@ -31,7 +31,7 @@ import { now } from '../util/time.ts';
 import { readDatasetMeta, readJobMeta, readNamespaceMeta, readRunMeta, readSourceMeta } from './bodies.ts';
 import { ensure, found, json, readBody, readJson, route } from './context.ts';
 import type { Context } from './context.ts';
-import { receive } from './receive.ts';
+import { receive, receiveBatch } from './receive.ts';
 
 const PAGE = { limit: integer(100, 0), offset: integer(0, 0) };
 const RUN_STATES: readonly RunState[] = ['NEW', 'RUNNING', 'COMPLETED', 'ABORTED', 'FAILED', 'OTHER'];
@@ -350,6 +350,7 @@ const lineage: Route<Context>[] = [
     await receive(context, readEvent(await readJson(context.request), context.settings.strictRunEvents));
     return new Response(null, { status: 201 });
   }),
+  route('POST', '/api/v1/lineage/batch', {}, async (context) => receiveBatch(context, await readJson(context.request))),
   route('GET', '/api/v1/lineage', { nodeId: required(optionalText), depth: integer(20) }, async ({ db, query }) => {
     const id = await findNode(db, readNodeId(query.nodeId));
     if (id.type !== 'dataset' && id.type !== 'job') {

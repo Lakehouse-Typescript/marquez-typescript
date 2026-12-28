@@ -48,3 +48,16 @@ export interface DatasetEvent extends BaseEvent {
 
 /** An OpenLineage event. Events of the OpenLineage clients fit in here. */
 export type LineageEvent = RunEvent | JobEvent | DatasetEvent;
+
+/** The processing report for an OpenLineage batch. Failure indexes start at zero. */
+export interface LineageBatchResult {
+  readonly status: 'success' | 'partial_success';
+  readonly summary: {
+    readonly received: number;
+    readonly successful: number;
+    readonly failed: number;
+    readonly retriable?: number;
+    readonly non_retriable?: number;
+  };
+  readonly failed_events?: { index?: number; reason?: string; retriable?: boolean }[];
+}

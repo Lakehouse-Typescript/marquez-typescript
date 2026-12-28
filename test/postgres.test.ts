@@ -53,6 +53,27 @@ describe.skipIf(url === undefined)('PostgreSQL', () => {
     expect((await database.query('SELECT * FROM things')).rows).toEqual([]);
   });
 
+  it('keeps the latest transition while a delayed batch fills in the start time', async () => {
+    const app = await Marquez.create({ database });
+    const client = new MarquezClient({ fetch: app.fetch });
+    const run = 101;
+    const end = '2026-01-01T12:00:04Z';
+    const complete = runEvent({ run, at: end, job: 'replay' });
+    expect((await client.emitBatch([
+      complete,
+      { ...complete, eventType: 'RUNNING' },
+      { ...complete, eventType: 'FAIL', eventTime: '2026-01-01T12:00:03Z' },
+      { ...complete, eventType: 'START', eventTime: '2026-01-01T12:00:01Z' },
+    ]))?.summary.successful).toBe(4);
+    expect(await client.getRun(uuid(run))).toMatchObject({ state: 'COMPLETED', updatedAt: end, endedAt: end, durationMs: 3000 });
+    expect((await client.getJob('etl', 'replay')).latestRun).toMatchObject({ id: uuid(run), state: 'COMPLETED' });
+    expect((await database.query('SELECT * FROM run_states WHERE run_uuid = $1', [uuid(run)])).rowCount).toBe(4);
+    const next = runEvent({ run: 102, job: 'replay', type: 'START', at: '2026-01-01T12:00:08Z' });
+    expect((await client.emitBatch([next, complete]))?.summary.successful).toBe(2);
+    const running = await client.listJobs('etl', { lastRunStates: ['RUNNING'] }).all();
+    expect(running.find(({ name }) => name === 'replay')?.latestRun?.id).toBe(uuid(102));
+  });
+
   it('goes on when connections are lost', async () => {
     const idle = await pid(database);
     await kill(idle);

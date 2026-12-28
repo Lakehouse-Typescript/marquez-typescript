@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createDatasetEvent, createJobEvent, createRunEvent, HttpTransport, OpenLineageClient } from 'openlineage';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MarquezClient } from '../src/index.ts';
 import { clear, facet, runEvent, schemaOf, start, uuid } from './support.ts';
@@ -134,6 +135,160 @@ it('accepts events in-process', async () => {
   expect(await client.getDataset('db', 'direct')).toMatchObject({ name: 'direct' });
 });
 
+describe('OpenLineage batches', () => {
+  it('receives a mixed batch from the OpenLineage SDK and counts only runs in the run listing', async () => {
+    const transport = new HttpTransport({
+      url: 'http://marquez.test',
+      fetch: (url, init) => server.marquez.fetch(new Request(url, init)),
+    });
+    const sdk = new OpenLineageClient({ transport });
+    const base = { producer: 'https://example.com', eventTime: '2026-01-01T10:00:00Z' };
+    const dataset = { namespace: 'db', name: 'orders' };
+    const job = { namespace: 'etl', name: 'load' };
+    const run = { runId: uuid(1) };
+    const report = await sdk.emitBatch([
+      createDatasetEvent({ ...base, dataset }),
+      createJobEvent({ ...base, job, inputs: [dataset] }),
+      createRunEvent({ ...base, job, run, eventType: 'START' }),
+      createRunEvent({ ...base, job, run, eventType: 'COMPLETE', eventTime: '2026-01-01T10:00:05Z' }),
+    ]);
+    expect(report).toEqual({
+      status: 'success', summary: { received: 4, successful: 4, failed: 0, retriable: 0, non_retriable: 0 }, failed_events: [],
+    });
+    expect(await client.getRun(run.runId)).toMatchObject({ state: 'COMPLETED', durationMs: 5000 });
+    expect(await client.getDataset('db', 'orders')).toMatchObject({ name: 'orders' });
+    expect(await client.listEvents({ limit: 0 }).page()).toEqual({ items: [], totalCount: 2 });
+    expect(await client.listEvents({ limit: 1, sortDirection: 'ASC' }).all()).toMatchObject([{ eventType: 'START' }, { eventType: 'COMPLETE' }]);
+    expect(server.marquez.metrics.toText()).toContain('marquez_http_request_duration_seconds_count{method="POST",path="/api/v1/lineage/batch",status="200"} 1');
+  });
+
+  it('reports each rejected event by its original index and accepts the ones after it', async () => {
+    const response = await server.marquez.fetch(new Request('http://marquez.test/api/v1/lineage/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([runEvent({ type: 'START' }), null, { ...runEvent(), eventTime: 'today' }, runEvent({ at: '2026-01-01T12:00:05Z' })]),
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: 'partial_success', summary: { received: 4, successful: 2, failed: 2, retriable: 0, non_retriable: 2 },
+      failed_events: [
+        { index: 1, reason: expect.stringContaining('null'), retriable: false },
+        { index: 2, reason: expect.stringContaining('eventTime'), retriable: false },
+      ],
+    });
+    expect(await client.getRun(uuid(1))).toMatchObject({ state: 'COMPLETED', durationMs: 5000 });
+    expect((await client.listEvents().page()).totalCount).toBe(2);
+  });
+
+  it('classifies storage errors and continues processing without disclosing database messages', async () => {
+    const transaction = vi.spyOn(server.database, 'transaction')
+      .mockRejectedValueOnce(new Error('internal connection details'))
+      .mockRejectedValueOnce(Object.assign(new Error('internal data details'), { code: '22001' }));
+    try {
+      expect(await client.emitBatch([runEvent(), runEvent({ run: 2 }), runEvent({ run: 3 })])).toEqual({
+        status: 'partial_success', summary: { received: 3, successful: 1, failed: 2, retriable: 1, non_retriable: 1 },
+        failed_events: [
+          { index: 0, reason: 'Server error', retriable: true },
+          { index: 1, reason: 'Invalid event data', retriable: false },
+        ],
+      });
+      expect(await client.getRun(uuid(3))).toMatchObject({ state: 'COMPLETED' });
+    } finally {
+      transaction.mockRestore();
+    }
+  });
+
+  it('backfills a failed start on retry while keeping the completion and the independent event log', async () => {
+    const start = runEvent({ type: 'START', at: '2026-01-01T12:00:00Z', runFacets: { origin: facet({ source: 'orders' }) } });
+    const end = '2026-01-01T12:00:05Z';
+    const complete = runEvent({ at: end, outputs: { sales: {} } });
+    const transaction = vi.spyOn(server.database, 'transaction').mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: '57014' }));
+    try {
+      expect(await client.emitBatch([start, complete])).toMatchObject({
+        status: 'partial_success', failed_events: [{ index: 0, retriable: true }],
+      });
+    } finally {
+      transaction.mockRestore();
+    }
+    expect((await client.listEvents().page()).totalCount).toBe(2);
+    expect(await client.getRun(uuid(1))).toMatchObject({ state: 'COMPLETED', startedAt: null });
+    expect((await client.emitBatch([start]))?.status).toBe('success');
+    expect(await client.getRun(uuid(1))).toMatchObject({
+      state: 'COMPLETED', updatedAt: end, startedAt: start.eventTime, endedAt: end, durationMs: 5000,
+      facets: { origin: { source: 'orders' } },
+    });
+    expect(await client.getJob('etl', 'load')).toMatchObject({ latestRun: { state: 'COMPLETED' }, outputs: [{ name: 'sales' }] });
+    expect((await client.listEvents().page()).totalCount).toBe(3);
+  });
+
+  it('keeps terminal states ahead of tied progress and accepts later transitions', async () => {
+    const end = '2026-01-01T12:00:05Z';
+    for (const type of ['COMPLETE', 'FAIL', 'ABORT'] as const) {
+      const run = { COMPLETE: 1, FAIL: 2, ABORT: 3 }[type];
+      const state = { COMPLETE: 'COMPLETED', FAIL: 'FAILED', ABORT: 'ABORTED' }[type];
+      const event = runEvent({ type, run, at: end });
+      const report = await server.marquez.ingestBatch([
+        { ...event, eventType: 'RUNNING' }, event, { ...event, eventType: 'START' },
+        { ...event, eventType: 'OTHER' }, runEvent({ run, type: 'FAIL', at: '2026-01-01T12:00:03Z' }),
+      ]);
+      expect(report.status).toBe('success');
+      expect(await client.getRun(uuid(run))).toMatchObject({ state, endedAt: end, updatedAt: end });
+      await client.emit(runEvent({ run, type: 'RUNNING', at: '2026-01-01T12:00:06Z' }));
+      expect(await client.getRun(uuid(run))).toMatchObject({ state: 'RUNNING', updatedAt: '2026-01-01T12:00:06Z' });
+    }
+  });
+
+  it('keeps job listings and state filters on the newest run after an older run is replayed', async () => {
+    const batch = [
+      runEvent({ run: 1, type: 'START', at: '2026-01-01T12:00:00Z' }),
+      runEvent({ run: 1, at: '2026-01-01T12:00:05Z', outputs: { orders: { schema: schemaOf('id') } } }),
+    ];
+    await client.emitBatch(batch);
+    const jobFacets = { documentation: facet({ description: 'Daily orders' }) };
+    await client.emit(runEvent({ run: 2, type: 'START', at: '2026-01-01T12:00:10Z', jobFacets }));
+    expect((await client.emitBatch(batch))?.summary.successful).toBe(2);
+    const latest = { id: uuid(2), state: 'RUNNING' };
+    expect(await client.getJob('etl', 'load')).toMatchObject({ latestRun: latest, description: 'Daily orders' });
+    expect(await client.listJobs('etl', { lastRunStates: ['RUNNING'] }).all()).toMatchObject([{ latestRun: latest }]);
+    expect(await client.listJobs('etl', { lastRunStates: ['COMPLETED'] }).all()).toEqual([]);
+    const outputs = { orders: { schema: schemaOf('id', 'amount'), documentation: facet({ description: 'Paid orders' }) } };
+    await client.emit(runEvent({ run: 2, at: '2026-01-01T12:00:15Z', jobFacets, inputs: { payments: {} }, outputs }));
+    const { currentVersion } = await client.getJob('etl', 'load');
+    const orders = await client.getDataset('db', 'orders');
+    expect((await client.emitBatch(batch))?.summary.successful).toBe(2);
+    expect(await client.getJob('etl', 'load')).toMatchObject({
+      currentVersion, latestRun: { id: uuid(2) }, inputs: [{ name: 'payments' }], description: 'Daily orders',
+    });
+    expect(await client.getDataset('db', 'orders')).toMatchObject({
+      currentVersion: orders.currentVersion, description: 'Paid orders', fields: [{ name: 'id' }, { name: 'amount' }],
+    });
+    expect((await client.listEvents().page()).totalCount).toBe(8);
+  });
+
+  it('keeps version history for a late first delivery and orders runs sharing the same job version', async () => {
+    const newest = runEvent({ run: 3, at: '2026-01-01T12:00:10Z', outputs: { current: {} } });
+    const earlier = runEvent({ run: 2, at: '2026-01-01T12:00:05Z', outputs: { current: {} } });
+    const oldest = runEvent({ run: 1, at: '2026-01-01T12:00:01Z', outputs: { legacy: {} } });
+    expect((await client.emitBatch([newest, earlier, oldest]))?.summary.successful).toBe(3);
+    const historical = (await client.getRun(uuid(1))).jobVersion!;
+    expect(await client.getJobVersion('etl', 'load', historical.version)).toMatchObject({
+      latestRun: { id: uuid(1) }, outputs: [{ name: 'legacy' }],
+    });
+    const current = (await client.getRun(uuid(3))).jobVersion!;
+    expect((await client.getRun(uuid(2))).jobVersion).toEqual(current);
+    expect((await client.getJobVersion('etl', 'load', current.version)).latestRun?.id).toBe(uuid(3));
+    expect(await client.getJob('etl', 'load')).toMatchObject({ outputs: [{ name: 'current' }], latestRun: { id: uuid(3) } });
+    await client.emit({ ...oldest, eventTime: '2026-01-01T12:00:20Z' });
+    expect(await client.getJob('etl', 'load')).toMatchObject({ outputs: [{ name: 'legacy' }], latestRun: { id: uuid(1) } });
+  });
+
+  it('acknowledges empty batches and supports HTTP 204 from another collector', async () => {
+    expect(await client.emitBatch([])).toEqual({
+      status: 'success', summary: { received: 0, successful: 0, failed: 0, retriable: 0, non_retriable: 0 }, failed_events: [],
+    });
+    expect(await client.with({ fetch: async () => new Response(null, { status: 204 }) }).emitBatch([runEvent()])).toBeUndefined();
+  });
+});
+
 it('checks run identity and event type before storing events in strict mode', async () => {
   const { marquez } = await start({ strictRunEvents: true });
   try {
@@ -147,6 +302,13 @@ it('checks run identity and event type before storing events in strict mode', as
       expect((await post(invalid)).status).toBe(422);
       await expect(marquez.ingest(invalid as ReturnType<typeof runEvent>)).rejects.toThrow(/eventType|runId/);
     }
+    const invalid = { ...runEvent(), run: { runId: 'external' } };
+    const result = await marquez.ingestBatch([invalid]);
+    expect(result).toMatchObject({
+      status: 'partial_success', summary: { received: 1, successful: 0, failed: 1, non_retriable: 1 },
+      failed_events: [{ index: 0, reason: expect.stringContaining('runId'), retriable: false }],
+    });
+    expect((await marquez.database.query('SELECT * FROM lineage_events')).rowCount).toBe(0);
     expect((await post(runEvent())).status).toBe(201);
   } finally {
     await marquez.close();

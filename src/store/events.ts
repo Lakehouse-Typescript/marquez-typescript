@@ -29,13 +29,13 @@ export async function insertEvent(db: Queryable, received: OpenLineageEvent, run
   });
 }
 
+const RUN_EVENTS = "FROM lineage_events WHERE event_time < :before AND event_time >= :after AND _event_type = 'RUN_EVENT'";
 const list = (direction: 'ASC' | 'DESC'): Statement => sql`
-  SELECT event FROM lineage_events
-  WHERE event_time < :before AND event_time >= :after AND _event_type = 'RUN_EVENT'
+  SELECT event ${RUN_EVENTS}
   ORDER BY event_time ${direction}
   LIMIT :limit OFFSET :offset`;
 const LIST = { asc: list('ASC'), desc: list('DESC') };
-const COUNT = sql`SELECT count(*) FROM lineage_events WHERE event_time < :before AND event_time >= :after`;
+const COUNT = sql`SELECT count(*) ${RUN_EVENTS}`;
 
 export interface EventRange {
   readonly before: Instant;

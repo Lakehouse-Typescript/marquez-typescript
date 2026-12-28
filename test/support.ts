@@ -1,6 +1,6 @@
 import { PgliteDatabase } from '../src/db/pglite.ts';
 import { Marquez, MarquezClient } from '../src/index.ts';
-import type { Database, LineageEvent, MarquezOptions } from '../src/index.ts';
+import type { Database, MarquezOptions, RunEvent } from '../src/index.ts';
 
 const PRODUCER = 'https://example.com/producer';
 
@@ -36,7 +36,7 @@ export interface RunOptions {
 }
 
 /** An event of a job in the namespace `etl`. The datasets are in `db`, by name with their facets. */
-export function runEvent({ run = 1, type = 'COMPLETE', at = '2026-01-01T12:00:00Z', job = 'load', ...rest }: RunOptions = {}): LineageEvent {
+export function runEvent({ run = 1, type = 'COMPLETE', at = '2026-01-01T12:00:00Z', job = 'load', ...rest }: RunOptions = {}): RunEvent {
   const datasets = (byName: Readonly<Record<string, object>> = {}) =>
     Object.entries(byName).map(([name, facets]) => ({ namespace: 'db', name, facets }));
   return {

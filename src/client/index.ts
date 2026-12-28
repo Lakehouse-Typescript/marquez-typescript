@@ -4,7 +4,7 @@ import type {
 } from '../model.ts';
 import type { SearchHits } from '../search/search-index.ts';
 import { MarquezError } from './error.ts';
-import type { LineageEvent, Timestamp } from './event.ts';
+import type { LineageBatchResult, LineageEvent, Timestamp } from './event.ts';
 import { Listing } from './listing.ts';
 import type { ItemPage, PageOptions } from './listing.ts';
 
@@ -174,6 +174,11 @@ export class MarquezClient {
   /** Sends an OpenLineage event. The server has stored it when this resolves. */
   async emit(event: LineageEvent): Promise<void> {
     await this.request('POST', '/api/v1/lineage', {}, event);
+  }
+
+  /** Sends events together. Servers that acknowledge with HTTP 204 return no report. */
+  emitBatch<const Events extends readonly LineageEvent[]>(events: Events): Promise<LineageBatchResult | undefined> {
+    return this.request('POST', '/api/v1/lineage/batch', {}, events);
   }
 
   // Namespaces
@@ -369,7 +374,7 @@ export class MarquezClient {
     return this.get('/api/v1/runlineage/upstream', { runId, depth });
   }
 
-  /** The OpenLineage events as they were sent. */
+  /** The OpenLineage run events in the requested time range. */
   listEvents({ before, after, sortDirection, ...page }: EventListOptions = {}): Listing<Record<string, unknown>> {
     return this.list('/api/v1/events/lineage', 'events', page, { before: timeText(before), after: timeText(after), sortDirection });
   }

@@ -5,6 +5,7 @@
 ## Collect lineage
 
 - Send OpenLineage events from TypeScript and track the jobs that produced a dataset.
+- [Send a batch](docs/workflows.md#send-a-batch) and use the returned indexes to retry individual events.
 - Store metadata in memory for a test or use PostgreSQL for a shared service.
 
 ## Explore relationships

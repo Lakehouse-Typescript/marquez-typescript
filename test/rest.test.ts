@@ -54,6 +54,14 @@ it('says what is wrong with an event', async () => {
   });
 });
 
+it('reports malformed batch requests before processing individual events', async () => {
+  const path = '/api/v1/lineage/batch';
+  expect(await send('POST', path, { body: runEvent() })).toMatchObject({ status: 400, body: { message: expect.stringContaining('array') } });
+  expect(await send('POST', path, { text: '[' })).toMatchObject({ status: 400 });
+  expect(await send('POST', path, { body: null })).toMatchObject({ status: 422 });
+  expect(await send('POST', path, { text: '[]', headers: { 'Content-Type': 'text/plain' } })).toMatchObject({ status: 415 });
+});
+
 it('reads packed requests', async () => {
   const stream = new Blob([JSON.stringify(runEvent({ run: 50, job: 'packed' }))]).stream().pipeThrough(new CompressionStream('gzip'));
   const body = await new Response(stream).arrayBuffer();

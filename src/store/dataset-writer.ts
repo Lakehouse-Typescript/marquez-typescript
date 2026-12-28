@@ -45,6 +45,8 @@ export interface WrittenDataset<T extends DatasetWrite = DatasetWrite> {
 }
 
 export interface WriteContext {
+  /** Record the supplied schema and version while retaining current dataset metadata. */
+  readonly historical?: boolean;
   readonly at: Instant;
   readonly runUuid: Uuid | null;
   /** Ids of all namespaces that the datasets and their aliases name, by name. */
@@ -146,12 +148,12 @@ const UPSERT_DATASETS = sql`
   ) AS d (uuid, namespace_uuid, namespace_name, source_uuid, source_name, name, description, is_deleted)
   ORDER BY d.uuid
   ON CONFLICT (uuid) DO UPDATE SET
-    type = EXCLUDED.type,
-    updated_at = EXCLUDED.updated_at,
-    physical_name = EXCLUDED.physical_name,
-    description = EXCLUDED.description,
-    is_deleted = EXCLUDED.is_deleted,
-    is_hidden = EXCLUDED.is_hidden
+    type = CASE WHEN :historical THEN datasets.type ELSE EXCLUDED.type END,
+    updated_at = CASE WHEN :historical THEN datasets.updated_at ELSE EXCLUDED.updated_at END,
+    physical_name = CASE WHEN :historical THEN datasets.physical_name ELSE EXCLUDED.physical_name END,
+    description = CASE WHEN :historical THEN datasets.description ELSE EXCLUDED.description END,
+    is_deleted = CASE WHEN :historical THEN datasets.is_deleted ELSE EXCLUDED.is_deleted END,
+    is_hidden = CASE WHEN :historical THEN datasets.is_hidden ELSE EXCLUDED.is_hidden END
   RETURNING uuid, namespace_name, name, physical_name, current_version_uuid`;
 
 const UPSERT_FIELDS = sql`
@@ -160,11 +162,13 @@ const UPSERT_FIELDS = sql`
   FROM unnest(:uuids::uuid[], :datasets::uuid[], :names::text[], :types::text[], :descriptions::text[])
     AS f (uuid, dataset_uuid, name, type, description)
   ON CONFLICT (dataset_uuid, name, type) DO UPDATE SET
-    updated_at = EXCLUDED.updated_at, description = EXCLUDED.description
+    updated_at = CASE WHEN :historical THEN dataset_fields.updated_at ELSE EXCLUDED.updated_at END,
+    description = CASE WHEN :historical THEN dataset_fields.description ELSE EXCLUDED.description END
   RETURNING uuid, dataset_uuid, name, type`;
 // A unique key does not cover rows without a type, so those are looked up first.
 const UPDATE_UNTYPED_FIELDS = sql`
-  UPDATE dataset_fields SET updated_at = :now, description = known.new_description
+  UPDATE dataset_fields SET updated_at = CASE WHEN :historical THEN updated_at ELSE :now END,
+    description = CASE WHEN :historical THEN description ELSE known.new_description END
   FROM (
     SELECT DISTINCT ON (d.dataset_uuid, d.name) d.uuid, f.description AS new_description
     FROM dataset_fields d
@@ -183,7 +187,7 @@ export interface FieldWrite extends WrittenField {
 const fieldKey = (datasetUuid: string, name: string, type: string | null): string => stringifyJson([datasetUuid, name, type]);
 
 /** Creates or updates fields and returns their ids in the order of `fields`. */
-export async function upsertFields(db: Queryable, fields: readonly FieldWrite[], at: Instant): Promise<Uuid[]> {
+export async function upsertFields(db: Queryable, fields: readonly FieldWrite[], at: Instant, historical = false): Promise<Uuid[]> {
   if (fields.length === 0) return [];
   const keyOf = (field: FieldWrite): string => fieldKey(field.datasetUuid, field.name, field.type);
   const unique = new Map(fields.map((field) => [keyOf(field), field]));
@@ -195,6 +199,7 @@ export async function upsertFields(db: Queryable, fields: readonly FieldWrite[],
   if (untyped.length > 0) {
     remember(
       await UPDATE_UNTYPED_FIELDS.all(db, {
+        historical,
         now: at,
         datasets: arrayLiteral(untyped.map((field) => field.datasetUuid)),
         names: arrayLiteral(untyped.map((field) => field.name)),
@@ -206,6 +211,7 @@ export async function upsertFields(db: Queryable, fields: readonly FieldWrite[],
   if (rest.length > 0) {
     remember(
       await UPSERT_FIELDS.all(db, {
+        historical,
         now: at,
         uuids: arrayLiteral(rest.map(() => randomUuid())),
         datasets: arrayLiteral(rest.map((field) => field.datasetUuid)),
@@ -451,6 +457,7 @@ async function writeDistinct<T extends DatasetWrite>(
 ): Promise<WrittenDataset<T>[]> {
   const { at, runUuid } = context;
   const datasetRows = await UPSERT_DATASETS.all(db, {
+    historical: context.historical ?? false,
     now: at,
     uuids: arrayLiteral(entries.map(({ uuid }) => uuid)),
     namespaceUuids: arrayLiteral(entries.map(({ dataset }) => context.namespaceUuids.get(dataset.namespace)!)),
@@ -464,7 +471,7 @@ async function writeDistinct<T extends DatasetWrite>(
   const rows = new Map(datasetRows.map((row) => [text(row, 'uuid'), row]));
 
   const allFields = entries.flatMap(({ dataset, uuid }) => (dataset.fields ?? []).map((field) => ({ ...field, datasetUuid: uuid })));
-  const allFieldUuids = await upsertFields(db, allFields, at);
+  const allFieldUuids = await upsertFields(db, allFields, at, context.historical);
   const fieldsOf = groupBy(
     allFields.map((field, i) => ({ field, uuid: allFieldUuids[i]! })),
     ({ field }) => field.datasetUuid,

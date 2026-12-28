@@ -1,9 +1,9 @@
 import { readPathParam } from '../api/context.ts';
 import type { Context, Settings } from '../api/context.ts';
-import { receive } from '../api/receive.ts';
+import { receive, receiveBatch } from '../api/receive.ts';
 import { REST_ROUTES } from '../api/rest.ts';
 import { V2BETA_ROUTES } from '../api/v2beta.ts';
-import type { LineageEvent } from '../client/event.ts';
+import type { LineageBatchResult, LineageEvent } from '../client/event.ts';
 import type { Database, Queryable, QueryResult, Session, SqlValue } from '../db/driver.ts';
 import { sqlState } from '../db/driver.ts';
 import { migrate, pendingMigrations, PendingMigrationsError } from '../db/migrate.ts';
@@ -165,6 +165,12 @@ export class Marquez implements AsyncDisposable {
   async ingest(event: LineageEvent): Promise<void> {
     const { database: db, metrics, search, logger } = this;
     await receive({ db, metrics, search, logger }, readEvent(parseSentJson(JSON.stringify(event)), this.settings.strictRunEvents));
+  }
+
+  /** Applies a batch in input order and reports the outcome of each failed event. */
+  async ingestBatch<const Events extends readonly LineageEvent[]>(events: Events): Promise<LineageBatchResult> {
+    const { database: db, metrics, search, logger, settings } = this;
+    return receiveBatch({ db, metrics, search, logger, settings }, parseSentJson(JSON.stringify(events)));
   }
 
   private toErrorResponse(error: unknown, request: Request, url: URL): Response {

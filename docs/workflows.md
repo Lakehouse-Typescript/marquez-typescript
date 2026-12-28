@@ -64,12 +64,40 @@ await marquez.emit({
 
 Events of the [openlineage](https://www.npmjs.com/package/openlineage) package fit in as they are.
 
+### Send a batch
+
+Use `POST /api/v1/lineage/batch` for a JSON array of run, job and dataset
+events. Marquez processes them in order and returns HTTP 200 with a summary.
+Each entry in `failed_events` identifies the original zero-based index, the
+reason and whether a retry can help.
+
+```ts
+import { MarquezClient } from 'marquez-typescript/client';
+
+const client = new MarquezClient();
+const event = {
+  producer: 'https://example.com/jobs',
+  job: { namespace: 'shop', name: 'daily_sales' },
+  run: { runId: crypto.randomUUID() },
+};
+const report = await client.emitBatch([
+  { ...event, eventType: 'START', eventTime: '2026-01-01T10:00:00Z' },
+  { ...event, eventType: 'COMPLETE', eventTime: '2026-01-01T10:00:05Z' },
+]);
+console.log(report?.summary);
+```
+
+Use `marquez.ingestBatch(events)` for the same report in process. Retry only
+entries marked `retriable`. The event log and lineage model are written
+independently, so a retry can add another copy to the log.
+
 ### Run event validation
 
 Set `strictRunEvents: true` in the server YAML or the options for
 `Marquez.create` to require a UUID run ID and a standard uppercase event type.
-The server validates both fields before ingestion and returns HTTP 422 for
-values outside that format. The default accepts external run identifiers.
+The server validates both fields before ingestion. A single event receives
+HTTP 422 for values outside that format. A batch reports those events by
+index and continues with the next one. The default accepts external run identifiers.
 
 ## Ask questions
 
@@ -202,9 +230,13 @@ Set `MARQUEZ_TEST_POSTGRES=postgres://user:password@localhost:5432/postgres` to 
 
 ### Replay run events out of order
 
-A delayed `START` can provide an earlier start time than a `RUNNING` event.
-The ingestion tests check the recorded start, duration and latest run shown
-for each job.
+A delayed `START` can fill in the start time and duration of a completed run.
+Marquez keeps the latest transition by event time. At the same timestamp,
+`COMPLETE`, `FAIL` and `ABORT` take precedence over progress events. For
+two terminal events at the same time, the last one received sets the state.
+When an older batch arrives again, job filters and the lineage graph continue
+to follow the newest run. Each historical run keeps its own version and
+dataset links.
 
 ```sh
 npx --no-install vitest run test/ingest.test.ts

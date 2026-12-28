@@ -7,9 +7,11 @@ import type { ColumnLineageWrite, DatasetWrite, Transformation, WriteContext, Wr
 import { insertEvent } from '../store/events.ts';
 import { insertDatasetFacets, insertJobFacets, insertRunFacets } from '../store/facets.ts';
 import {
+  findNewerJob,
   findRunIo,
   jobVersionExists,
   linkRunToJobVersion,
+  restoreLatestRun,
   retireJobDatasets,
   setCurrentJobVersion,
   upsertJob,
@@ -294,16 +296,16 @@ async function writeEventDatasets(
 }
 
 /** Links a run that ended, or a streaming job that is running, to the version of its job. */
-async function writeJobVersion(tx: Queryable, event: RunEvent, job: Row, runUuid: Uuid, at: Instant): Promise<void> {
+async function writeJobVersion(tx: Queryable, event: RunEvent, job: Row, runUuid: Uuid, at: Instant, current: boolean): Promise<void> {
   const isStreaming = isStreamingJob(event.job);
   if (isStreaming ? isEndOfStreamWithoutDatasets(event) : !isDone(runStateOf(event.eventType))) return;
   const io = await findRunIo(tx, runUuid);
   const version = versionOfJob(job, io);
   if (isStreaming && (await jobVersionExists(tx, version))) return;
-  const row = await upsertJobVersion(tx, job, version, io, at);
+  const row = await upsertJobVersion(tx, job, version, io, at, current);
   const versionUuid = text(row, 'uuid');
-  await linkRunToJobVersion(tx, runUuid, versionUuid, at);
-  await setCurrentJobVersion(tx, text(job, 'uuid'), versionUuid, at);
+  await linkRunToJobVersion(tx, runUuid, versionUuid, at, current);
+  if (current) await setCurrentJobVersion(tx, text(job, 'uuid'), versionUuid, at);
 }
 
 async function writeRunEvent(tx: Queryable, event: RunEvent, datasets: readonly EventDatasetWrite[], shared: Shared, runUuid: Uuid): Promise<void> {
@@ -312,11 +314,14 @@ async function writeRunEvent(tx: Queryable, event: RunEvent, datasets: readonly 
   const parentFacet = event.run.facets?.parent ?? null;
   const parentUuid = parentFacet && parentRunUuid(parentFacet.job.namespace, parentFacet.job.name, parentFacet.run.runId);
   const parentJob = parentFacet && (await ensureParentJob(tx, event, parentFacet, parentUuid!, context));
-  const job = await writeJob(tx, event.job, event.inputs, runUuid, parentJob, context);
+  const newer = !parentJob && await findNewerJob(tx, context.namespaceUuid, event.job.name, at);
+  const job = newer
+    ? { ...newer, current_location: jobLocation(event.job) }
+    : await writeJob(tx, event.job, event.inputs, runUuid, parentJob, context);
   const jobUuid = text(job, 'uuid');
 
   const state = event.eventType === null ? null : runStateOf(event.eventType);
-  await upsertRun(tx, {
+  const currentTransition = await upsertRun(tx, {
     uuid: runUuid,
     parentRunUuid: parentUuid,
     externalId: event.run.runId,
@@ -334,16 +339,20 @@ async function writeRunEvent(tx: Queryable, event: RunEvent, datasets: readonly 
   else if (state !== null) await recordRunState(tx, runUuid, state, at);
   await insertJobFacets(tx, event.job.facets, { jobUuid, runUuid, jobVersionUuid: null, eventTime: at, eventType: event.eventType });
 
-  const isCurrent = event.eventType !== null && (state === 'COMPLETED' || isStreamingJob(event.job));
+  // A transition can be the latest for its run while another run already owns the job.
+  const latestRun = !newer && (job['current_run_uuid'] !== runUuid || await restoreLatestRun(tx, jobUuid, runUuid));
+  const publish = currentTransition && latestRun;
+  const isCurrent = publish && event.eventType !== null && (state === 'COMPLETED' || isStreamingJob(event.job));
   if (datasets.length > 0 || isCurrent) await lockDatasets(tx, datasets, shared);
-  const written = await writeEventDatasets(tx, datasets, shared, event.eventType);
-  if (!isEndOfStreamWithoutDatasets(event)) {
+  const written = await writeEventDatasets(tx, datasets, publish ? shared : { ...shared, historical: true }, event.eventType);
+  if (!currentTransition) return;
+  if (publish && !isEndOfStreamWithoutDatasets(event)) {
     const unused: IoType[] = [];
     if (!event.inputs?.length) unused.push('INPUT');
     if (!event.outputs?.length) unused.push('OUTPUT');
     await retireJobDatasets(tx, jobUuid, unused);
   }
-  await writeJobVersion(tx, event, job, runUuid, at);
+  await writeJobVersion(tx, event, job, runUuid, at, publish);
   // The versions that a run wrote become the current ones when it completes. A stream does not wait for that.
   if (isCurrent) {
     const latest = new Map(written.filter(({ write }) => !write.isInput).map(({ uuid, versionUuid }) => [uuid, versionUuid]));

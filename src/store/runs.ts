@@ -39,21 +39,24 @@ const VALUES = `
   :nominalStartTime, :nominalEndTime, :namespaceName, :jobName, :location`;
 const UPDATES = `
   external_id = EXCLUDED.external_id,
-  updated_at = EXCLUDED.updated_at,
+  updated_at = GREATEST(runs.updated_at, EXCLUDED.updated_at),
   nominal_start_time = COALESCE(EXCLUDED.nominal_start_time, runs.nominal_start_time),
   nominal_end_time = COALESCE(EXCLUDED.nominal_end_time, runs.nominal_end_time),
   location = EXCLUDED.location`;
 
 const UPSERT = sql`
   INSERT INTO runs (${COLUMNS}) VALUES (${VALUES})
-  ON CONFLICT (uuid) DO UPDATE SET ${UPDATES}
-  RETURNING *`;
+  ON CONFLICT (uuid) DO UPDATE SET ${UPDATES}`;
+// Compare under the row lock. At the same instant a terminal state takes precedence over progress.
 const UPSERT_WITH_STATE = sql`
   INSERT INTO runs (${COLUMNS}, current_run_state, transitioned_at) VALUES (${VALUES}, :state, :now)
   ON CONFLICT (uuid) DO UPDATE SET ${UPDATES},
     current_run_state = EXCLUDED.current_run_state,
     transitioned_at = EXCLUDED.transitioned_at
-  RETURNING *`;
+  WHERE runs.transitioned_at IS NULL OR runs.current_run_state = 'NEW'
+     OR EXCLUDED.transitioned_at > runs.transitioned_at
+     OR (EXCLUDED.transitioned_at = runs.transitioned_at AND
+         (EXCLUDED.current_run_state <> 'RUNNING' OR runs.current_run_state NOT IN ('COMPLETED', 'FAILED', 'ABORTED')))`;
 
 export interface RunUpsert {
   readonly uuid: Uuid;
@@ -71,26 +74,29 @@ export interface RunUpsert {
   readonly location: string | null;
 }
 
-export async function upsertRun(db: Queryable, run: RunUpsert): Promise<Row> {
-  return (await (run.state === null ? UPSERT : UPSERT_WITH_STATE).first(db, { ...run }))!;
+/** Returns false for an older transition that belongs only in the history. */
+export async function upsertRun(db: Queryable, run: RunUpsert): Promise<boolean> {
+  return (await (run.state === null ? UPSERT : UPSERT_WITH_STATE).run(db, { ...run })) > 0;
 }
 
 const INSERT_STATE = 'INSERT INTO run_states (uuid, transitioned_at, run_uuid, state) VALUES (:uuid, :now, :runUuid, :state)';
 const RECORD_STATE = sql`${INSERT_STATE}`;
 const RECORD_START = sql`
-  WITH recorded AS (${INSERT_STATE} RETURNING uuid)
-  UPDATE runs SET updated_at = :now, start_run_state_uuid = recorded.uuid, started_at = :now
-  FROM recorded WHERE runs.uuid = :runUuid`;
+  WITH recorded AS (${INSERT_STATE} RETURNING uuid, transitioned_at)
+  UPDATE runs SET start_run_state_uuid = recorded.uuid, started_at = recorded.transitioned_at
+  FROM recorded WHERE runs.uuid = :runUuid AND (
+    runs.started_at IS NULL OR recorded.transitioned_at < runs.started_at
+    OR (runs.transitioned_at = recorded.transitioned_at AND runs.current_run_state = 'RUNNING')
+  )`;
 const RECORD_PROGRESS = sql`
   WITH recorded AS (${INSERT_STATE} RETURNING uuid)
-  UPDATE runs SET updated_at = :now,
-    start_run_state_uuid = COALESCE(runs.start_run_state_uuid, recorded.uuid),
+  UPDATE runs SET start_run_state_uuid = COALESCE(runs.start_run_state_uuid, recorded.uuid),
     started_at = COALESCE(runs.started_at, :now)
   FROM recorded WHERE runs.uuid = :runUuid`;
 const RECORD_END = sql`
-  WITH recorded AS (${INSERT_STATE} RETURNING uuid)
-  UPDATE runs SET updated_at = :now, end_run_state_uuid = recorded.uuid, ended_at = :now
-  FROM recorded WHERE runs.uuid = :runUuid`;
+  WITH recorded AS (${INSERT_STATE} RETURNING uuid, transitioned_at)
+  UPDATE runs SET end_run_state_uuid = recorded.uuid, ended_at = recorded.transitioned_at
+  FROM recorded WHERE runs.uuid = :runUuid AND runs.transitioned_at = recorded.transitioned_at`;
 
 /** Adds the start of a run to its history. */
 export async function recordStart(db: Queryable, runUuid: Uuid, at: Instant): Promise<void> {
