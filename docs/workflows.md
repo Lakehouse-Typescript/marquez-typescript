@@ -174,6 +174,30 @@ Marquez adds version suffixes when two branches use different versions of
 the same field. Use `{ withDownstream: true }` on a current field to include
 published consumers of that version.
 
+### Trace one run
+
+Use the OpenLineage run ID to trace all the output versions recorded for
+that run in one request. Each column ID includes the Marquez version it
+belongs to. This keeps the graph tied to the original run as later jobs
+publish new versions.
+
+```ts
+import { MarquezClient, runNode } from 'marquez-typescript/client';
+
+const client = new MarquezClient();
+const run = await client.getRun('0196464e-eef9-7b4e-bc3d-f00eeca1fcee');
+for (const { datasetVersionId, facets } of run.outputDatasetVersions) {
+  console.log(datasetVersionId.name, facets['outputStatistics']);
+}
+const { graph } = await client.getColumnLineage(runNode(run.id));
+for (const node of graph) console.log(node.id, node.data.inputFields);
+```
+
+Marquez uses the newest event time for each input and output facet on
+each version. A delayed start preserves the completed row count. For
+reports with equal event times, the latest arrival wins. A producer's
+external version stays in the dataset's `version.datasetVersion` facet.
+
 ## Put it into your app
 
 ```ts

@@ -72,6 +72,15 @@ const DATASET_FIELDS = sql`
     AND ((:version::uuid IS NULL AND v.uuid = d.current_version_uuid) OR v.uuid = :version OR v.version = :version)
     AND (:field::text IS NULL OR f.name = :field)`;
 
+// Follow the same output versions as getRun, including earlier schemas
+// recorded on this run and outputs since replaced by a later job.
+const RUN_FIELDS = sql`
+  SELECT v.uuid AS version, m.dataset_field_uuid AS field
+  FROM dataset_versions v
+  INNER JOIN datasets d ON d.uuid = v.dataset_uuid AND d.is_hidden IS FALSE
+  INNER JOIN dataset_versions_field_mapping m ON m.dataset_version_uuid = v.uuid
+  WHERE v.run_uuid = :runUuid`;
+
 // A job version can be shared by several runs. Use its most recent successful batch or active stream.
 const JOB_FIELDS = sql`
   WITH picked AS (
@@ -99,10 +108,11 @@ interface VersionField {
 }
 
 async function findStart(db: Queryable, id: NodeId): Promise<VersionField[]> {
-  if (id.type === 'run') return [];
-  const rows = await (id.type === 'job' ? JOB_FIELDS : DATASET_FIELDS).all(db, {
-    namespace: id.namespace, name: id.name, version: id.version ?? null, field: id.type === 'datasetField' ? id.field : null,
-  });
+  const rows = id.type === 'run'
+    ? await RUN_FIELDS.all(db, { runUuid: id.runId })
+    : await (id.type === 'job' ? JOB_FIELDS : DATASET_FIELDS).all(db, {
+        namespace: id.namespace, name: id.name, version: id.version ?? null, field: id.type === 'datasetField' ? id.field : null,
+      });
   return rows.map(row => ({ version: text(row, 'version'), field: text(row, 'field') }));
 }
 
@@ -269,10 +279,10 @@ export interface ColumnLineageOptions {
   readonly withDownstream: boolean;
 }
 
-/** The column lineage of a dataset, a field or a job. Returns `undefined` when the node has no fields. */
+/** The column lineage of a dataset, field, job or run. Returns `undefined` when the node has no fields. */
 export async function columnLineageOf(db: Queryable, id: NodeId, options: ColumnLineageOptions): Promise<ColumnLineageGraph | undefined> {
   const fields = await findStart(db, id);
   if (fields.length === 0) return undefined;
   const edges = await findEdges(db, fields, options.depth, options.withDownstream);
-  return toGraph(await findNodes(db, edges), id.type !== 'run' && id.version !== undefined);
+  return toGraph(await findNodes(db, edges), id.type === 'run' || id.version !== undefined);
 }

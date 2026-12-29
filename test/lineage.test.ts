@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { datasetFieldNode, datasetNode, jobNode } from '../src/index.ts';
+import { datasetFieldNode, datasetNode, jobNode, runNode } from '../src/index.ts';
 import type { MarquezClient } from '../src/index.ts';
 import { facet, runEvent, schemaOf, start, uuid } from './support.ts';
 
@@ -88,6 +88,25 @@ describe('column lineage by version', () => {
   });
   const graphOf = async (id: string, withDownstream = false, depth = 10) =>
     (await client.getColumnLineage(id, { depth, withDownstream })).graph;
+
+  it('pins all outputs of one run even after the same job replaces them', async () => {
+    const original = event(71, 'receipts', 'scheduled');
+    const summary = event(71, 'summary', 'scheduled');
+    await client.emit({ ...original, outputs: [...original.outputs!, ...summary.outputs!] });
+    const receipts = (await client.getDataset('db', 'receipts')).currentVersion!;
+    const total = (await client.getDataset('db', 'summary')).currentVersion!;
+    await client.emit(event(72, 'receipts', 'actual'));
+    const pinned = runNode(uuid(71));
+    const graph = await graphOf(pinned);
+    expect(graph.map(node => node.data.dataset)).toEqual(['receipts', 'scheduled', 'summary']);
+    expect(ids(graph)).toContain(`${field('receipts')}#${receipts}`);
+    expect(ids(graph)).toContain(`${field('summary')}#${total}`);
+    expect(graph.every(node => node.id.endsWith('#' + node.data.datasetVersion))).toBe(true);
+    expect((await graphOf(runNode(uuid(72)))).map(node => node.data.dataset)).toEqual(['actual', 'receipts']);
+    expect(await graphOf(pinned, false, 0)).toEqual([]);
+    await expect(graphOf(pinned, true)).rejects.toMatchObject({ status: 400 });
+    await expect(graphOf(runNode(uuid(999)))).rejects.toMatchObject({ status: 404 });
+  });
 
   it('shows only the published inputs after a source changes, a run fails and an earlier run is replayed', async () => {
     const original = event(11, 'sales', 'quotes');

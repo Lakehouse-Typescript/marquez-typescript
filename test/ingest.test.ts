@@ -245,6 +245,38 @@ it('accepts events in-process', async () => {
 });
 
 describe('OpenLineage batches', () => {
+  it('keeps the newest statistics per dataset and direction when a start is replayed', async () => {
+    const report = (type: 'START' | 'COMPLETE', count: number) => createRunEvent({
+      producer: 'https://example.com',
+      eventTime: type === 'START' ? '2026-04-30T10:00:00.000001Z' : '2026-04-30T10:00:00.000002Z',
+      eventType: type, run: { runId: uuid(1) }, job: { namespace: 'etl', name: 'settle' },
+      inputs: [{ namespace: 'db', name: 'payments', inputFacets: { inputStatistics: facet({ rowCount: count }) } }],
+      outputs: ['receipts', 'summary'].map((name, index) => ({
+        namespace: 'db', name, facets: { version: facet({ datasetVersion: '9007199254740995' }) },
+        outputFacets: {
+          outputStatistics: facet({ rowCount: count + index }),
+          ...(type === 'START' ? { source: facet({ name }) } : {}),
+        },
+      })),
+    });
+    const first = report('START', 0);
+    const result = await server.marquez.ingestBatch([first, report('COMPLETE', 3), first]);
+    expect(result.summary.successful).toBe(3);
+    const expected = {
+      inputDatasetVersions: [{ facets: { inputStatistics: { rowCount: 3 } } }],
+      outputDatasetVersions: [
+        { facets: { outputStatistics: { rowCount: 3 }, source: { name: 'receipts' } } },
+        { facets: { outputStatistics: { rowCount: 4 }, source: { name: 'summary' } } },
+      ],
+    };
+    expect(await client.getRun(uuid(1))).toMatchObject(expected);
+    expect((await client.listRuns('etl', 'settle').page()).items[0]).toMatchObject(expected);
+    expect((await client.getJob('etl', 'settle')).latestRun).toMatchObject(expected);
+    expect((await client.getDataset('db', 'receipts')).facets.version).toMatchObject({ datasetVersion: '9007199254740995' });
+    await client.emit(report('COMPLETE', 5));
+    expect((await client.getRun(uuid(1))).outputDatasetVersions[0]!.facets).toMatchObject({ outputStatistics: { rowCount: 5 } });
+  });
+
   it('receives a mixed batch from the OpenLineage SDK and counts only runs in the run listing', async () => {
     const transport = new HttpTransport({
       url: 'http://marquez.test',

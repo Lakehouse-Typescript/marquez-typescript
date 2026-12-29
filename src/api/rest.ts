@@ -364,8 +364,7 @@ const lineage: Route<Context>[] = [
     async ({ db, query: { nodeId, depth, withDownstream } }) => {
       const readings = readNodeId(nodeId);
       const [first] = readings;
-      if (first.type === 'run') throw new HttpError(400, `Node '${nodeId}' must be of type dataset, dataset field or job`);
-      if (withDownstream && first.version !== undefined) {
+      if (withDownstream && (first.type === 'run' || first.version !== undefined)) {
         throw new HttpError(400, 'Node version cannot be specified when withDownstream is true');
       }
       for (const id of readings) {

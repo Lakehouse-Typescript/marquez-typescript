@@ -1,4 +1,4 @@
-export { MarquezClient, MarquezError, Listing, datasetNode, datasetFieldNode, jobNode } from './client/index.ts';
+export { MarquezClient, MarquezError, Listing, datasetNode, datasetFieldNode, jobNode, runNode } from './client/index.ts';
 export type * from './client/index.ts';
 export type { Database, Queryable, QueryResult, Row, Session, SqlValue } from './db/driver.ts';
 export { migrate, migrations, pendingMigrations, PendingMigrationsError } from './db/migrate.ts';

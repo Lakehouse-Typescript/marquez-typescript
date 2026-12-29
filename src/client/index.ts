@@ -140,6 +140,9 @@ export const datasetNode = (namespace: string, name: string): string => `dataset
 /** Makes the id of a job in a lineage graph. */
 export const jobNode = (namespace: string, name: string): string => `job:${namespace}:${name}`;
 
+/** Pins a column lineage graph to the output versions of this run. */
+export const runNode = (runId: string): string => `run:${runId}`;
+
 /** Makes the id of a dataset field in a column lineage graph. */
 export const datasetFieldNode = (namespace: string, dataset: string, field: string): string => `datasetField:${namespace}:${dataset}:${field}`;
 
@@ -364,7 +367,7 @@ export class MarquezClient {
     return this.get('/api/v1/lineage', { nodeId, depth });
   }
 
-  /** The fields that a field, a dataset or the outputs of a job are made from. */
+  /** Trace a field, dataset or job, or pass `runNode(runId)` for one run's outputs. */
   getColumnLineage(nodeId: string, { depth, withDownstream }: ColumnLineageOptions = {}): Promise<ColumnLineageGraph> {
     return this.get('/api/v1/column-lineage', { nodeId, depth, withDownstream });
   }

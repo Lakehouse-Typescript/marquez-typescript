@@ -1,6 +1,6 @@
-# Marquez TypeScript — OpenLineage events and data lineage graphs
+# Marquez TypeScript
 
-Trace a dataset back to the jobs that produced it. Collect OpenLineage events in Node.js, store them in memory or PostgreSQL, and explore the graph through the Marquez UI, REST API or GraphQL.
+See which jobs produced a dataset and which jobs depend on it. Marquez collects OpenLineage events in Node.js and stores them in memory or PostgreSQL. Explore the connections in the Marquez UI or query them through REST or GraphQL.
 
 Node.js 22.15+ · [`marquez-typescript` on npm](https://www.npmjs.com/package/marquez-typescript) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
@@ -10,7 +10,7 @@ Node.js 22.15+ · [`marquez-typescript` on npm](https://www.npmjs.com/package/ma
 npm install marquez-typescript
 ```
 
-Save this as `shop.mjs` and run `node shop.mjs`. It creates an in-memory namespace with PGlite, included by default with npm. Expect `Ada` and a list containing `shop`.
+Create a `shop` namespace in memory and look up its owner. Save this as `shop.mjs` and run `node shop.mjs`. It uses PGlite, an optional dependency that npm installs by default.
 
 ```js
 import { Marquez, MarquezClient } from 'marquez-typescript';
@@ -28,9 +28,11 @@ try {
 }
 ```
 
+You’ll see the owner, `Ada`, followed by a list of namespaces that includes `shop`.
+
 ## Start a server
 
-Run `npx marquez` and open the [web UI](http://localhost:5000). The server keeps metadata in `./marquez-data`. See [server configuration](docs/configuration.md) to connect PostgreSQL.
+Run `npx marquez` and open the [web UI](http://localhost:5000). By default, the server saves metadata in `./marquez-data`. To use PostgreSQL, follow the [server configuration guide](docs/configuration.md).
 
 ## Send events
 

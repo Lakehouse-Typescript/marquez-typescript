@@ -11,6 +11,7 @@
 ## Explore relationships
 
 - Follow links between jobs, runs and datasets in the web interface.
+- [Trace one run](docs/workflows.md#trace-one-run) from its output columns to the exact source versions it read.
 - Query metadata over REST or GraphQL from an application.
 
 ## Read large listings

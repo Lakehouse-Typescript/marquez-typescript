@@ -225,7 +225,11 @@ Commands:
 ${Object.entries(COMMANDS).map(([name, { help }]) => `  ${name.padEnd(width)}${help}`).join('\n')}
 
   ${cliName} <command> --help   shows the options of a command
-  ${cliName} --version          shows the version`;
+  -h, --help                  shows this help
+  --version                   shows the version
+
+Example:
+  ${cliName} check marquez.yml`;
 }
 
 function usageOf(name: string, { help, argument, options }: Command): string {
@@ -246,7 +250,7 @@ async function main(args: readonly string[]): Promise<void> {
   if (first === '--version' || first === '-v') return say(`${cliName} ${VERSION} (Marquez ${MARQUEZ_VERSION})`);
   const name = first ?? 'server';
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name]! : undefined;
-  if (!command) throw new UsageError(`There is no command '${name}'\n\n${usage()}`);
+  if (!command) throw new UsageError(`There is no command '${name}'. Run ${cliName} --help for usage.`);
   const known: ParseArgsOptionsConfig = { help: { type: 'boolean', short: 'h' } };
   for (const [option, { type, short, default: value }] of Object.entries(command.options)) {
     known[option] = { type, ...(short === undefined ? {} : { short }), ...(value === undefined ? {} : { default: value }) };

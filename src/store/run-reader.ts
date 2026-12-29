@@ -24,6 +24,23 @@ const versions = (from: string): string => `(
   FROM ${from}
 )`;
 
+// A retry can arrive after completion. Pick the newest report for each facet
+// before sending it to the client, and keep both sides of a read/write separate.
+const DATASET_FACETS = `(
+  SELECT json_object_agg(g.io || ':' || g.version, g.facets)
+  FROM (
+    SELECT l.version, l.io, json_object_agg(l.name, l.facet -> l.name) AS facets
+    FROM (
+      SELECT DISTINCT ON (f.dataset_version_uuid, upper(f.type), f.name)
+        f.dataset_version_uuid AS version, upper(f.type) AS io, f.name, f.facet
+      FROM dataset_facets f
+      WHERE f.run_uuid = r.uuid AND f.dataset_version_uuid IS NOT NULL AND upper(f.type) IN ('INPUT', 'OUTPUT')
+      ORDER BY f.dataset_version_uuid, upper(f.type), f.name, f.lineage_event_time DESC, f.created_at DESC
+    ) l
+    GROUP BY l.version, l.io
+  ) g
+)`;
+
 /** Selects runs with everything that belongs to them. `picked` yields their ids and positions. */
 const select = (picked: string): Statement => sql`
   WITH picked (uuid, position) AS (${picked})
@@ -31,12 +48,7 @@ const select = (picked: string): Statement => sql`
     ${latestFacets('run_facets f WHERE f.run_uuid = r.uuid')} AS facets,
     ${versions('runs_input_mapping m INNER JOIN dataset_versions v ON v.uuid = m.dataset_version_uuid WHERE m.run_uuid = r.uuid')} AS input_versions,
     ${versions('dataset_versions v WHERE v.run_uuid = r.uuid')} AS output_versions,
-    (
-      SELECT json_agg(json_build_object(
-        'version', f.dataset_version_uuid, 'type', upper(f.type), 'name', f.name, 'facet', f.facet -> f.name
-      ) ORDER BY f.created_at)
-      FROM dataset_facets f WHERE f.run_uuid = r.uuid AND f.type ILIKE ANY (ARRAY['input', 'output'])
-    ) AS dataset_facets
+    ${DATASET_FACETS} AS dataset_facets
   FROM picked
   INNER JOIN runs_view r ON r.uuid = picked.uuid
   LEFT JOIN run_args a ON a.uuid = r.run_args_uuid
@@ -45,15 +57,13 @@ const select = (picked: string): Statement => sql`
 
 type Io = 'INPUT' | 'OUTPUT';
 
-function toRunVersions(row: Row, io: Io): RunDatasetVersion[] {
-  const facets = jsonObjects(row, 'dataset_facets').filter((facet) => facet['type'] === io);
+function toRunVersions(row: Row, io: Io, facets: Record<string, Json>): RunDatasetVersion[] {
   return jsonObjects(row, io === 'INPUT' ? 'input_versions' : 'output_versions').map((version) => {
     const { namespace, name, uuid } = version as Record<string, string>;
+    const values = facets[`${io}:${uuid}`];
     return {
       datasetVersionId: { namespace: namespace!, name: name!, version: version['version'] as string },
-      facets: Object.fromEntries(
-        facets.filter((facet) => facet['version'] === uuid).map((facet) => [facet['name'] as string, facet['facet']]),
-      ),
+      facets: isJsonObject(values) ? values : {},
     };
   });
 }
@@ -72,6 +82,7 @@ function toFoundRun(row: Row): FoundRun {
   const jobVersion = textOrNull(row, 'job_version');
   const startedAt = instantOrNull(row, 'started_at');
   const endedAt = instantOrNull(row, 'ended_at');
+  const datasetFacets = jsonObject(row, 'dataset_facets');
   const run: Run = {
     id: uuid,
     createdAt: instant(row, 'created_at'),
@@ -84,8 +95,8 @@ function toFoundRun(row: Row): FoundRun {
     durationMs: startedAt !== null && endedAt !== null ? millisBetween(startedAt, endedAt) : null,
     args: toArgs(jsonObject(row, 'args')),
     jobVersion: jobVersion === null ? null : { namespace, name: jobName, version: jobVersion },
-    inputDatasetVersions: toRunVersions(row, 'INPUT'),
-    outputDatasetVersions: toRunVersions(row, 'OUTPUT'),
+    inputDatasetVersions: toRunVersions(row, 'INPUT', datasetFacets),
+    outputDatasetVersions: toRunVersions(row, 'OUTPUT', datasetFacets),
     facets: jsonObject(row, 'facets') as Facets,
   };
   return { run, uuid, namespace, jobName };
