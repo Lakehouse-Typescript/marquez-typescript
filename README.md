@@ -2,7 +2,7 @@
 
 See which jobs produced a dataset and which jobs depend on it. Marquez collects OpenLineage events in Node.js and stores them in memory or PostgreSQL. Explore the connections in the Marquez UI or query them through REST or GraphQL.
 
-Node.js 22.15+ · [`marquez-typescript` on npm](https://www.npmjs.com/package/marquez-typescript) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 22.15+ · [`marquez-typescript` on npm](https://www.npmjs.com/package/marquez-typescript) · [Quick start](#quick-start) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/marquez-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Quick start
 
@@ -43,3 +43,9 @@ Point your OpenLineage integration at `http://localhost:5000/api/v1/lineage`. Th
 [Trace downstream jobs](docs/workflows.md#ask-questions) from `shop.public.orders` or [record a run with the OpenLineage SDK](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/openlineage-marquez.md).
 
 The SQL migrations and web UI come from the [Marquez project](https://github.com/MarquezProject/marquez).
+
+## Command line
+
+Use `npx marquez --help` for options and `npx marquez --version` to check the installed version.
+
+Try `npx marquez check --help` before validating a server configuration. To see a job appear in a namespace, [send a local OpenLineage event](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/openlineage-marquez.md) and look up `daily_sales`.
