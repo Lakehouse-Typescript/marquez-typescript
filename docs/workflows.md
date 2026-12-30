@@ -72,6 +72,12 @@ A manual dataset `PUT` uses the server time. For equal timestamps, the last
 publication wins. Inspect `lastModifiedAt` with
 `getDataset` and follow earlier versions with `listDatasetVersions`.
 
+To trace a historical read, send the producer's exact `facets.version.datasetVersion`
+string on the input. Marquez links the run to that snapshot and keeps the latest
+published schema intact. A version first observed by a reader gets its own identity.
+Retries keep their original binding, including when a producer arrives later.
+Send measurements in `inputFacets` to read them back from `getRun`.
+
 Send just the metadata that changed. A name-only read preserves the dataset
 description. An update that omits the schema keeps the known fields. Send
 `schema.fields: []` to publish an empty schema.

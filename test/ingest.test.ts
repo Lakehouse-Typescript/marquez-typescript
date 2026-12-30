@@ -1,7 +1,7 @@
 import { createDatasetEvent, createJobEvent, createRunEvent, HttpTransport, OpenLineageClient } from 'openlineage';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { MarquezClient } from '../src/index.ts';
+import { datasetFieldNode, type MarquezClient } from '../src/index.ts';
 import { clear, facet, runEvent, schemaOf, start, uuid } from './support.ts';
 
 let server: Awaited<ReturnType<typeof start>>;
@@ -454,4 +454,65 @@ it('checks run identity and event type before storing events in strict mode', as
   } finally {
     await marquez.close();
   }
+});
+
+describe('versioned inputs', () => {
+  const snapshot = (id: string, extra: string) => ({ version: facet({ datasetVersion: id }), schema: schemaOf('id', extra) });
+
+  it('binds a replay to the selected version and keeps the published fields intact', async () => {
+    const older = snapshot('9007199254740992', 'before');
+    const current = snapshot('9007199254740993', 'after');
+    await client.emit(runEvent({ run: 1, outputs: { trips: older } }));
+    const first = await client.getDataset('db', 'trips');
+    const version = (await client.getRun(uuid(1))).outputDatasetVersions[0]!.datasetVersionId;
+    await client.emit(runEvent({ run: 2, at: '2026-01-01T12:01:00Z', outputs: { trips: current } }));
+    const latest = await client.getDataset('db', 'trips');
+    const report = runEvent({
+      job: 'report', run: 3, at: '2026-01-01T12:02:00Z',
+      inputs: { trips: { ...older, inputStatistics: facet({ rowCount: 11 }) }, cities: { schema: schemaOf('name') } },
+      outputs: {
+        counts: {
+          schema: schemaOf('total'),
+          columnLineage: facet({ fields: { total: { inputFields: [{ namespace: 'db', name: 'trips', field: 'before' }] } } }),
+        },
+      },
+    });
+    await client.emit(report);
+    await client.emit(report);
+    expect((await client.getRun(uuid(3))).inputDatasetVersions).toMatchObject([
+      { datasetVersionId: { name: 'cities' } },
+      { datasetVersionId: version, facets: { inputStatistics: { rowCount: 11 } } },
+    ]);
+    expect(await client.getDataset('db', 'trips')).toMatchObject({
+      currentVersion: latest.currentVersion, fields: latest.fields, facets: { version: current.version },
+    });
+    const counts = await client.getDataset('db', 'counts');
+    const graph = await client.getColumnLineage(datasetFieldNode('db', 'counts', 'total') + '#' + counts.currentVersion);
+    expect(graph.graph.map(node => node.id)).toContain(datasetFieldNode('db', 'trips', 'before') + '#' + first.currentVersion);
+  });
+
+  it('keeps unseen versions separate and retries bound when a producer arrives later', async () => {
+    const current = snapshot('latest', 'today');
+    await client.emit(runEvent({ run: 1, outputs: { trips: current } }));
+    const latest = await client.getDataset('db', 'trips');
+    const read = (run: number, id: string) => runEvent({
+      run, job: 'read', at: '2026-01-01T12:01:00Z', inputs: { trips: snapshot(id, 'earlier') },
+    });
+    const id = 'old,{"tag"}';
+    await client.emit(read(2, id));
+    await client.emit(read(3, 'other'));
+    const binding = async (run: number) => (await client.getRun(uuid(run))).inputDatasetVersions.map(v => v.datasetVersionId.version);
+    const first = await binding(2);
+    expect(first).toHaveLength(1);
+    expect(await binding(3)).not.toEqual(first);
+    expect(first).not.toContain((await client.getRun(uuid(1))).outputDatasetVersions[0]!.datasetVersionId.version);
+    expect(await client.getDataset('db', 'trips')).toMatchObject({
+      currentVersion: latest.currentVersion, fields: latest.fields, facets: { version: current.version },
+    });
+    await client.emit(runEvent({ run: 4, at: '2026-01-01T12:02:00Z', outputs: { trips: snapshot(id, 'earlier') } }));
+    await client.emit(read(2, id));
+    expect(await binding(2)).toEqual(first);
+    await client.emit(read(5, id));
+    expect(await binding(5)).toEqual([(await client.getRun(uuid(4))).outputDatasetVersions[0]!.datasetVersionId.version]);
+  });
 });

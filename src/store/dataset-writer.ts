@@ -1,9 +1,10 @@
 import type { Queryable, Row } from '../db/driver.ts';
 import { arrayLiteral, sql } from '../db/sql.ts';
+import { utf8 } from '../util/hash.ts';
 import { stringifyJson } from '../util/json.ts';
 import { compareText, datasetSchemaVersionFor, datasetVersionFor } from '../util/names.ts';
 import type { Instant } from '../util/time.ts';
-import { randomUuid } from '../util/uuid.ts';
+import { nameUuidFromBytes, randomUuid } from '../util/uuid.ts';
 import type { Uuid } from '../util/uuid.ts';
 import { toFields } from './dataset-reader.ts';
 import { groupBy, text } from './rows.ts';
@@ -24,6 +25,8 @@ export interface WrittenField {
 /** A dataset as it takes part in an event. */
 export interface DatasetWrite {
   readonly isInput: boolean;
+  /** An opaque dataset version the reader explicitly selected. */
+  readonly inputVersion?: string | null;
   /** The namespace of the dataset as it was sent. */
   readonly rawNamespace: string;
   /** The namespace with every character replaced that a stored dataset may not have. */
@@ -41,6 +44,8 @@ export interface WrittenDataset<T extends DatasetWrite = DatasetWrite> {
   readonly write: T;
   readonly uuid: Uuid;
   readonly versionUuid: Uuid;
+  /** Reading a known version leaves its published schema and metadata intact. */
+  readonly reference?: boolean;
   /** The ids of the fields that the event names, by field name. The first one of a name counts. */
   readonly fieldUuids: ReadonlyMap<string, Uuid>;
 }
@@ -171,7 +176,8 @@ const UPSERT_DATASETS = sql`
     description = COALESCE(EXCLUDED.description, datasets.description),
     is_deleted = EXCLUDED.is_deleted,
     is_hidden = EXCLUDED.is_hidden
-  WHERE NOT :historical AND ${CAN_PUBLISH}
+  WHERE NOT :historical AND (datasets.current_version_uuid IS NULL OR datasets.uuid <> ALL(:pinned::uuid[]))
+    AND ${CAN_PUBLISH}
   RETURNING ${DATASET_COLUMNS}`;
 
 const UPSERT_FIELDS = sql`
@@ -483,11 +489,50 @@ export async function writeDatasets<T extends DatasetWrite>(
         if (pass.has(entry.uuid)) later.push(entry);
         else pass.set(entry.uuid, entry);
       }
-      written.push(...(await writeDistinct(db, [...pass.values()], context)));
+      written.push(...(await writeWithReferences(db, [...pass.values()], context)));
       rest = later;
     }
   }
   return written;
+}
+
+// Prefer a prior binding on retries, then a producer over a reader-only observation.
+// An input facet from an older client may have been attached to the current
+// version. For a published version only the producing run can name it.
+const INPUT_VERSIONS = sql`
+  SELECT DISTINCT ON (v.dataset_uuid) v.dataset_uuid, v.uuid
+  FROM unnest(:uuids::uuid[], :pins::text[]) AS p(dataset_uuid, pin)
+  JOIN dataset_versions v ON v.dataset_uuid = p.dataset_uuid
+  JOIN dataset_facets f ON f.dataset_version_uuid = v.uuid
+  WHERE f.name = 'version' AND f.type = 'DATASET'
+    AND f.facet -> 'version' ->> 'datasetVersion' = p.pin
+    AND (v.run_uuid IS NULL OR f.run_uuid = v.run_uuid)
+  ORDER BY v.dataset_uuid, EXISTS (
+    SELECT 1 FROM runs_input_mapping m WHERE m.run_uuid = :runUuid AND m.dataset_version_uuid = v.uuid
+  ) DESC, (v.run_uuid IS NOT NULL) DESC, f.lineage_event_time DESC, f.created_at DESC, v.uuid`;
+
+type DatasetEntry<T> = { readonly dataset: T; readonly uuid: Uuid };
+
+async function writeWithReferences<T extends DatasetWrite>(
+  db: Queryable,
+  entries: readonly DatasetEntry<T>[],
+  context: WriteContext,
+): Promise<WrittenDataset<T>[]> {
+  const pinned = entries.filter(({ dataset }) => dataset.inputVersion != null);
+  if (pinned.length === 0) return writeDistinct(db, entries, context);
+  const known = await INPUT_VERSIONS.all(db, {
+    uuids: arrayLiteral(pinned.map(({ uuid }) => uuid)),
+    pins: arrayLiteral(pinned.map(({ dataset }) => dataset.inputVersion!)),
+    runUuid: context.runUuid,
+  });
+  const versions = new Map(known.map(row => [text(row, 'dataset_uuid'), text(row, 'uuid')]));
+  const pending = entries.filter(({ uuid }) => !versions.has(uuid));
+  const created = pending.length ? await writeDistinct(db, pending, context) : [];
+  let next = 0;
+  return entries.map(({ dataset, uuid }) => {
+    const versionUuid = versions.get(uuid);
+    return versionUuid == null ? created[next++]! : { write: dataset, uuid, versionUuid, reference: true, fieldUuids: new Map() };
+  });
 }
 
 // A producer can describe the fields at START, then send a name at COMPLETE.
@@ -501,12 +546,13 @@ const KNOWN_SCHEMAS = sql`
 
 async function writeDistinct<T extends DatasetWrite>(
   db: Queryable,
-  entries: readonly { readonly dataset: T; readonly uuid: Uuid }[],
+  entries: readonly DatasetEntry<T>[],
   context: WriteContext,
 ): Promise<WrittenDataset<T>[]> {
   const { at, runUuid } = context;
   const datasetRows = await UPSERT_DATASETS.all(db, {
     historical: context.historical ?? false,
+    pinned: arrayLiteral(entries.filter(({ dataset }) => dataset.inputVersion != null).map(({ uuid }) => uuid)),
     now: at,
     eventTime: at,
     uuids: arrayLiteral(entries.map(({ uuid }) => uuid)),
@@ -565,15 +611,17 @@ async function writeDistinct<T extends DatasetWrite>(
     db,
     fresh.map(({ dataset, uuid }, i) => ({
       datasetUuid: uuid,
-      version: datasetVersionFor({
-        namespace: dataset.rawNamespace,
-        sourceName: dataset.sourceName,
-        physicalName: text(rows.get(uuid)!, 'physical_name'),
-        name: dataset.name,
-        lifecycleState: dataset.lifecycleState,
-        fields: dataset.fields,
-        runId: runUuid,
-      }),
+      version: dataset.inputVersion != null
+        ? nameUuidFromBytes(utf8(stringifyJson(['openlineage-input', dataset.rawNamespace, dataset.name, dataset.inputVersion])))
+        : datasetVersionFor({
+            namespace: dataset.rawNamespace,
+            sourceName: dataset.sourceName,
+            physicalName: text(rows.get(uuid)!, 'physical_name'),
+            name: dataset.name,
+            lifecycleState: dataset.lifecycleState,
+            fields: dataset.fields,
+            runId: runUuid,
+          }),
       schemaVersionUuid: schemaUuids[i]!,
       runUuid: dataset.isInput ? null : runUuid,
       fields: versionFields(dataset.fields),

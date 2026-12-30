@@ -73,9 +73,12 @@ interface EventDatasetWrite extends DatasetWrite {
 
 function toDatasetWrite(dataset: EventDataset, isInput: boolean): EventDatasetWrite {
   const { facets } = dataset;
+  const version = facets?.['version'];
+  const pin = isInput && isJsonObject(version) ? version['datasetVersion'] : null;
   return {
     dataset,
     isInput,
+    inputVersion: typeof pin === 'string' && pin.trim() !== '' ? pin : null,
     rawNamespace: dataset.namespace,
     namespace: formatNamespaceName(dataset.namespace),
     name: dataset.name,
@@ -285,8 +288,8 @@ async function writeEventDatasets(
   }
   await insertDatasetFacets(
     tx,
-    written.flatMap(({ write: { dataset, isInput }, uuid: datasetUuid, versionUuid }) => [
-      { datasetUuid, versionUuid, facets: dataset.facets },
+    written.flatMap(({ write: { dataset, isInput }, uuid: datasetUuid, versionUuid, reference }) => [
+      { datasetUuid, versionUuid, facets: dataset.facets, reference },
       isInput
         ? { datasetUuid, versionUuid, type: 'INPUT' as const, facets: dataset.inputFacets }
         : { datasetUuid, versionUuid, type: 'OUTPUT' as const, facets: dataset.outputFacets },

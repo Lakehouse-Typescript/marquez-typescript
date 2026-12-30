@@ -26,6 +26,7 @@ const DATASET_FACET_TYPES: Readonly<Record<string, DatasetFacetType>> = {
   version: 'DATASET',
   columnlineage: 'DATASET',
   ownership: 'DATASET',
+  inputstatistics: 'INPUT',
   dataqualitymetrics: 'INPUT',
   dataqualityassertions: 'INPUT',
   outputstatistics: 'OUTPUT',
@@ -42,6 +43,7 @@ export interface DatasetFacetSet {
   /** Leave it out to find the type of each facet by its name. */
   readonly type?: DatasetFacetType;
   readonly facets: object | null;
+  readonly reference?: boolean | undefined;
 }
 
 const INSERT_DATASET_FACETS = sql`
@@ -57,7 +59,9 @@ export async function insertDatasetFacets(
   sets: readonly DatasetFacetSet[],
   event: { runUuid: Uuid | null; time: Instant; type: string | null },
 ): Promise<void> {
-  const rows = sets.flatMap((set) => entries(set.facets ?? {}).map(([name, value]) => ({ set, name, value })));
+  const rows = sets.flatMap((set) => entries(set.facets ?? {})
+    .filter(([name]) => !set.reference || datasetFacetType(name) !== 'DATASET')
+    .map(([name, value]) => ({ set, name, value })));
   if (rows.length === 0) return;
   await INSERT_DATASET_FACETS.run(db, {
     now: now(),
