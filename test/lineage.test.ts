@@ -44,6 +44,28 @@ describe('the lineage of jobs and datasets', () => {
     expect(ids(graph)).not.toContain(jobNode('etl', 'report'));
   });
 
+  it('resolves digit-leading jobs, datasets and fields in URI namespaces', async () => {
+    const namespace = 'postgres://host:5432/db';
+    const job = { namespace: 'airflow://prod', name: '2026_load' };
+    const input = { namespace: 'db', name: 'source_2026', field: 'id' };
+    const columnLineage = facet({ fields: { '123': { inputFields: [input] } } });
+    await client.emit({
+      ...runEvent({ run: 91, inputs: { source_2026: { schema: schemaOf('id') } } }),
+      job,
+      outputs: [{ namespace, name: '2026_sales', facets: { schema: schemaOf('123'), columnLineage } }],
+    });
+
+    const writer = jobNode(job.namespace, job.name);
+    const table = datasetNode(namespace, '2026_sales');
+    for (const id of [writer, table]) {
+      expect(ids((await client.getLineage(id)).graph)).toEqual([datasetNode('db', 'source_2026'), table, writer]);
+    }
+    const field = datasetFieldNode(namespace, '2026_sales', '123');
+    const version = (await client.getDataset(namespace, '2026_sales')).currentVersion!;
+    expect(ids((await client.getColumnLineage(field)).graph)).toEqual([datasetFieldNode('db', 'source_2026', 'id'), field]);
+    expect(ids((await client.getColumnLineage(`${field}#${version}`)).graph)).toContain(`${field}#${version}`);
+  });
+
   it('says which node is unknown', async () => {
     await expect(client.getLineage(jobNode('etl', 'nothing'))).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
     await expect(client.getLineage('nonsense')).rejects.toMatchObject({ code: 'NOT_FOUND', message: expect.stringContaining('nonsense') });

@@ -43,22 +43,36 @@ export function formatNodeId(id: NodeId): string {
 
 const PREFIX = /^(datasetField|dataset|job|run):([\s\S]*)$/;
 
-/** The positions of the colons that can separate two names: not those of `scheme://` and `host:port`. */
-function separators(text: string): number[] {
-  return [...text.matchAll(/:(?!\/\/|\d)/g)].map((match) => match.index);
-}
-
-/** Splits text at `count` of the given positions, in every possible way. The earliest positions come first. */
-function* splits(text: string, positions: readonly number[], count: number, from = 0): Generator<string[]> {
-  if (count === 0) {
-    yield [text.slice(from)];
-    return;
-  }
-  for (const [index, position] of positions.entries()) {
-    for (const rest of splits(text, positions.slice(index + 1), count - 1, position + 1)) {
-      yield [text.slice(from, position), ...rest];
+function* fieldSplits(text: string, datasetStarts: readonly number[], fieldStarts: readonly number[]): Generator<string[]> {
+  for (const first of datasetStarts) {
+    for (const second of fieldStarts) {
+      if (first < second) {
+        yield [text.slice(0, first), text.slice(first + 1, second), text.slice(second + 1)];
+      }
     }
   }
+}
+
+/** Keep the usual readings first. A colon before a digit can mark a port or start a name. */
+function* splits(text: string, count: 1 | 2): Generator<string[]> {
+  const usual: number[] = [];
+  const numeric: number[] = [];
+  for (const match of text.matchAll(/:(?!\/\/)(\d)?/g)) {
+    const positions = match[1] ? numeric : usual;
+    positions.push(match.index);
+  }
+  // Try the rightmost numeric separator first to keep host:port together in the namespace.
+  numeric.reverse();
+  if (count === 1) {
+    for (const at of [...usual, ...numeric]) {
+      yield [text.slice(0, at), text.slice(at + 1)];
+    }
+    return;
+  }
+  yield* fieldSplits(text, usual, usual);
+  yield* fieldSplits(text, usual, numeric);
+  yield* fieldSplits(text, numeric, usual);
+  yield* fieldSplits(text, numeric, numeric);
 }
 
 const MOST_READINGS: number = 200;
@@ -76,7 +90,9 @@ export function parseNodeId(text: string): readonly [NodeId, ...NodeId[]] {
   }
   const type = match[1] as NodeId['type'];
   let rest = match[2]!;
-  if (type === 'run') return [{ type, runId: parseUuid(rest) }];
+  if (type === 'run') {
+    return [{ type, runId: parseUuid(rest) }];
+  }
 
   const hash = rest.lastIndexOf('#');
   let version: { version?: Uuid } = {};
@@ -86,12 +102,15 @@ export function parseNodeId(text: string): readonly [NodeId, ...NodeId[]] {
   }
   const count = type === 'datasetField' ? 2 : 1;
   const plain = rest.split(':');
-  const positions = separators(rest);
   const readings: string[][] = plain.length === count + 1 ? [plain] : [];
   if (readings.length === 0) {
-    for (const reading of splits(rest, positions, count)) {
-      if (reading.every((part) => part.trim() !== '')) readings.push(reading);
-      if (readings.length === MOST_READINGS) break;
+    for (const reading of splits(rest, count)) {
+      if (reading.every((part) => part.trim() !== '')) {
+        readings.push(reading);
+      }
+      if (readings.length === MOST_READINGS) {
+        break;
+      }
     }
   }
   const ids = readings.map(([namespace, name, field]): NodeId => {
