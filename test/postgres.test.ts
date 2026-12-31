@@ -112,13 +112,13 @@ describe.skipIf(url === undefined)('PostgreSQL', () => {
 
   it('waits for a free connection, but not forever', async () => {
     const small = new PostgresDatabase({ ...options, max: 1, acquireTimeoutMs: 50 });
-    let done = (): void => undefined;
-    const held = small.session(() => new Promise<void>((resolve) => (done = resolve)));
-    await expect(small.query('SELECT 1')).rejects.toThrow('No database connection became free within 50 ms');
-    const next = small.query('SELECT 1 AS one');
-    await expect.poll(() => small.stats.waiting).toBe(1);
-    done();
-    await held;
+    // Start the timeout only once the session holds the sole connection.
+    const { next } = await small.session(async () => {
+      await expect(small.query('SELECT 1')).rejects.toThrow('No database connection became free within 50 ms');
+      const next = small.query('SELECT 1 AS one');
+      expect(small.stats.waiting).toBe(1);
+      return { next };
+    });
     expect((await next).rows).toEqual([{ one: '1' }]);
     await small.close();
     await expect(small.query('SELECT 1')).rejects.toThrow('The database is closed');
