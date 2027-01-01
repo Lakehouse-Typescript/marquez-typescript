@@ -1,6 +1,6 @@
 import type { Database } from '../db/driver.ts';
 import { stringifyJson } from '../util/json.ts';
-import type { Metrics } from './metrics.ts';
+import { entityMetrics, type Metrics } from './metrics.ts';
 
 const NO_CACHE = { 'Cache-Control': 'must-revalidate,no-cache,no-store' };
 const PAGES = [
@@ -23,7 +23,14 @@ ${PAGES.map(([path, title]) => `      <li><a href="${path}">${title}</a></li>`).
 const respond = (type: string, body: string, status = 200): Response =>
   new Response(body, { status, headers: { 'Content-Type': type, ...NO_CACHE } });
 
-export const metricsResponse = (metrics: Metrics): Response => respond('text/plain; version=0.0.4; charset=utf-8', metrics.toText());
+export async function metricsResponse(metrics: Metrics, database: Database): Promise<Response> {
+  try {
+    const entities = await entityMetrics(database);
+    return respond('text/plain; version=0.0.4; charset=utf-8', metrics.toText() + entities);
+  } catch {
+    return respond('text/plain', 'Metrics unavailable\n', 503);
+  }
+}
 
 async function checkDatabase(database: Database): Promise<object> {
   const start = performance.now();
@@ -50,7 +57,7 @@ export async function handleAdmin(request: Request, database: Database, metrics:
     case '/ping':
       return respond('text/plain', 'pong\n');
     case '/metrics':
-      return metricsResponse(metrics);
+      return metricsResponse(metrics, database);
     case '/healthcheck': {
       const postgresql = await checkDatabase(database);
       return respond('application/json', stringifyJson({ postgresql }), 'message' in postgresql ? 500 : 200);

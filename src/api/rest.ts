@@ -82,10 +82,9 @@ const namespaces: Route<Context>[] = [
   route('GET', NAMESPACE, {}, async ({ db, params }) =>
     toNamespace(found(await findNamespace(db, params.namespace), noNamespace(params.namespace))),
   ),
-  route('PUT', NAMESPACE, {}, async ({ db, params, request, metrics }) => {
+  route('PUT', NAMESPACE, {}, async ({ db, params, request }) => {
     const { ownerName, description } = await readBody(request, readNamespaceMeta);
     const row = await db.transaction((tx) => upsertNamespace(tx, params.namespace, ownerName, description));
-    metrics.namespaces.add();
     return toNamespace(row);
   }),
   route('DELETE', NAMESPACE, {}, async ({ db, params }) => {
@@ -102,10 +101,9 @@ const sources: Route<Context>[] = [
     sources: (await listSources(db, query.limit, query.offset)).map(toSource),
   })),
   route('GET', SOURCE, {}, async ({ db, params }) => toSource(found(await findSource(db, params.source), noSource(params.source)))),
-  route('PUT', SOURCE, {}, async ({ db, params, request, metrics }) => {
+  route('PUT', SOURCE, {}, async ({ db, params, request }) => {
     const meta = await readBody(request, readSourceMeta);
     const row = await upsertSource(db, { ...meta, name: params.source });
-    metrics.sources.add();
     return toSource(row);
   }),
 ];
@@ -133,14 +131,12 @@ const datasets: Route<Context>[] = [
     await ensureNamespaceExists(db, namespace);
     return found(await findDatasetWithColumnLineage(db, namespace, dataset), noDataset(dataset));
   }),
-  route('PUT', DATASET, {}, async ({ db, params: { namespace, dataset }, request, metrics }) => {
+  route('PUT', DATASET, {}, async ({ db, params: { namespace, dataset }, request }) => {
     const meta = await readBody(request, readDatasetMeta);
     await ensureNamespaceExists(db, namespace);
     if (meta.runId !== null) await ensure(runExists(db, meta.runId), noRun(meta.runId));
     await ensure(sourceExists(db, meta.sourceName), noSource(meta.sourceName));
     const saved = await putDataset(db, { namespace, name: dataset }, meta);
-    metrics.datasets.add({ namespace_name: namespace, dataset_type: meta.type });
-    metrics.datasetVersions.add({ namespace_name: namespace, dataset_type: meta.type, dataset_name: dataset });
     return saved;
   }),
   route('DELETE', DATASET, {}, async ({ db, params: { namespace, dataset } }) => {
@@ -232,7 +228,7 @@ const jobs: Route<Context>[] = [
       await ensureNamespaceExists(db, namespace);
       return found(await findJobWithRuns(db, namespace, job), noJob(job));
     }),
-    route('PUT', JOB, {}, async ({ db, params: { namespace, job }, request, metrics }) => {
+    route('PUT', JOB, {}, async ({ db, params: { namespace, job }, request }) => {
       const meta = await readBody(request, readJobMeta);
       await ensureNamespaceExists(db, namespace);
       if (meta.runId !== null) {
@@ -243,7 +239,6 @@ const jobs: Route<Context>[] = [
         await ensure(datasetExists(db, namespace, name), noDataset(name));
       }
       const saved = await putJob(db, { namespace, name: job }, meta);
-      metrics.jobs.add({ namespace_name: namespace, job_type: meta.type });
       return saved;
     }),
     route('DELETE', JOB, {}, async ({ db, params: { namespace, job } }) => {
@@ -294,11 +289,9 @@ const jobs: Route<Context>[] = [
 const RUN = '/api/v1/jobs/runs/{id}';
 
 const transition = (action: string, state: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'ABORTED'): Route<Context> =>
-  route('POST', `${RUN}/${action}`, { at: instant }, async ({ db, params: { id }, query: { at }, metrics }) => {
+  route('POST', `${RUN}/${action}`, { at: instant }, async ({ db, params: { id }, query: { at } }) => {
     await ensure(runExists(db, id), noRun(id));
     const run = await markRunAs(db, id, state, at);
-    metrics.runsActive.add({}, state === 'RUNNING' ? 1 : -1);
-    if (state === 'COMPLETED') metrics.runsCompleted.add();
     return run;
   });
 

@@ -1,3 +1,5 @@
+import type { Queryable } from '../db/driver.ts';
+
 type LabelValues = Readonly<Record<string, string>>;
 
 const escape = (value: string): string => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
@@ -120,18 +122,6 @@ export class Histogram extends Metric<Distribution> {
 
 /** The metrics of a server in the text format of Prometheus. */
 export class Metrics {
-  readonly namespaces = new Counter('marquez_namespace_total', 'Total number of namespaces.');
-  readonly sources = new Counter('marquez_source_total', 'Total number of sources.');
-  readonly datasets = new Counter('marquez_dataset_total', 'Total number of datasets.', ['namespace_name', 'dataset_type']);
-  readonly datasetVersions = new Counter('marquez_dataset_versions_total', 'Total number of dataset versions.', [
-    'namespace_name', 'dataset_type', 'dataset_name',
-  ]);
-  readonly jobs = new Counter('marquez_job_total', 'Total number of jobs.', ['namespace_name', 'job_type']);
-  readonly jobVersions = new Counter('marquez_job_versions_total', 'Total number of job versions.', [
-    'namespace_name', 'job_type', 'job_name',
-  ]);
-  readonly runsActive = new Counter('marquez_job_runs_active', 'Total number of active job runs.', [], 'gauge');
-  readonly runsCompleted = new Counter('marquez_job_runs_completed', 'Total number of completed job runs.', [], 'gauge');
   readonly events = new Counter('marquez_lineage_events_total', 'Total number of received OpenLineage events.', ['type', 'result']);
   readonly requests = new Histogram('marquez_http_request_duration_seconds', 'Time to answer a request.', ['method', 'path', 'status']);
   readonly statements = new Histogram(
@@ -152,4 +142,54 @@ export class Metrics {
       .map((metric) => metric.toText())
       .join('');
   }
+}
+
+/** One database snapshot per scrape, shared by REST and OpenLineage writes. */
+export async function entityMetrics(db: Queryable): Promise<string> {
+  const namespaces = new Counter('marquez_namespace_total', 'Total number of namespaces.', [], 'gauge');
+  const sources = new Counter('marquez_source_total', 'Total number of sources.', [], 'gauge');
+  const datasets = new Counter('marquez_dataset_total', 'Total number of datasets.', ['namespace_name', 'dataset_type'], 'gauge');
+  const datasetVersions = new Counter('marquez_dataset_versions_total', 'Total number of dataset versions.', [
+    'namespace_name', 'dataset_type', 'dataset_name',
+  ], 'gauge');
+  const jobs = new Counter('marquez_job_total', 'Total number of jobs.', ['namespace_name', 'job_type'], 'gauge');
+  const jobVersions = new Counter('marquez_job_versions_total', 'Total number of job versions.', [
+    'namespace_name', 'job_type', 'job_name',
+  ], 'gauge');
+  const runsActive = new Counter('marquez_job_runs_active', 'Total number of active job runs.', [], 'gauge');
+  const runsCompleted = new Counter('marquez_job_runs_completed', 'Total number of completed job runs.', [], 'gauge');
+  const failed = new Counter('marquez_job_runs_failed', 'Total number of failed job runs.', [], 'gauge');
+  const aborted = new Counter('marquez_job_runs_aborted', 'Total number of aborted job runs.', [], 'gauge');
+  const states = new Map([['RUNNING', runsActive], ['COMPLETED', runsCompleted], ['FAILED', failed], ['ABORTED', aborted]]);
+  const { rows } = await db.query(`
+    SELECT 'namespace' AS kind, NULL AS ns, NULL AS category, NULL AS name, count(*) AS amount
+      FROM namespaces WHERE is_hidden IS FALSE
+    UNION ALL SELECT 'source', NULL, NULL, NULL, count(*) FROM sources
+    UNION ALL SELECT 'run', NULL, current_run_state, NULL, count(*) FROM runs GROUP BY current_run_state
+    UNION ALL SELECT 'job', j.namespace_name, j.type, j.name, count(v.uuid)
+      FROM jobs_view j LEFT JOIN job_versions v ON v.job_uuid = j.uuid
+      GROUP BY j.uuid, j.namespace_name, j.type, j.name
+    UNION ALL SELECT 'dataset', d.namespace_name, d.type, d.name, count(v.uuid)
+      FROM datasets d LEFT JOIN dataset_versions v ON v.dataset_uuid = d.uuid
+      WHERE d.is_hidden IS FALSE GROUP BY d.uuid, d.namespace_name, d.type, d.name`);
+  for (const row of rows) {
+    const amount = Number(row.amount);
+    const namespace_name = row.ns ?? '';
+    const type = row.category ?? '';
+    switch (row.kind) {
+      case 'namespace': namespaces.add({}, amount); break;
+      case 'source': sources.add({}, amount); break;
+      case 'run': states.get(type)?.add({}, amount); break;
+      case 'job':
+        jobs.add({ namespace_name, job_type: type });
+        jobVersions.add({ namespace_name, job_type: type, job_name: row.name! }, amount);
+        break;
+      case 'dataset':
+        datasets.add({ namespace_name, dataset_type: type });
+        datasetVersions.add({ namespace_name, dataset_type: type, dataset_name: row.name! }, amount);
+        break;
+    }
+  }
+  return [namespaces, sources, jobs, jobVersions, datasets, datasetVersions, ...states.values()]
+    .map((metric) => metric.toText()).join('');
 }

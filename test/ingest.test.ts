@@ -516,3 +516,23 @@ describe('versioned inputs', () => {
     expect(await binding(5)).toEqual([(await client.getRun(uuid(4))).outputDatasetVersions[0]!.datasetVersionId.version]);
   });
 });
+
+it('reports persisted runs once across duplicate events and fresh servers', async () => {
+  const { Marquez } = await import('../src/index.ts');
+  for (let run = 1; run <= 100; run++) {
+    await client.emit(runEvent({ run, job: 'job' + run, type: run <= 80 ? 'COMPLETE' : run <= 90 ? 'FAIL' : 'START',
+      outputs: { orders: {} } }));
+  }
+  await client.emit(runEvent({ run: 1, job: 'job1', outputs: { orders: {} } }));
+  const fresh = await Marquez.create({ database: server.database });
+  for (const handler of [server.marquez.fetch, fresh.admin]) {
+    const text = await (await handler(new Request('http://localhost/metrics'))).text();
+    expect(text).toContain('marquez_job_runs_completed 80\n');
+    expect(text).toContain('marquez_job_runs_failed 10\n');
+    expect(text).toContain('marquez_job_runs_active 10\n');
+    const result = await server.database.query('SELECT count(*) AS n FROM namespaces WHERE is_hidden IS FALSE');
+    expect(text).toContain('marquez_namespace_total ' + result.rows[0]!.n + '\n');
+    expect(text).toMatch(/marquez_job_total\{namespace_name="etl",job_type="[^"]+"\} 100\n/);
+    expect(text).toMatch(/marquez_dataset_total\{namespace_name="db",dataset_type="[^"]+"\} 1\n/);
+  }
+}, 30000);

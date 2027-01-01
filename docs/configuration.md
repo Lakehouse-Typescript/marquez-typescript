@@ -129,7 +129,12 @@ The server accepts both configuration sections and logs errors locally.
 Point a Prometheus scrape job at the admin listener's `/metrics` endpoint.
 With the default environment settings, the URL is `http://localhost:5001/metrics`.
 After sending an OpenLineage event, look for `marquez_lineage_events_total`
-with its `type` and `result` labels.
+with its `type` and `result` labels. This counter measures ingestion since startup.
+The metrics endpoints read namespace, source, job, dataset, version and run
+gauges from a single database snapshot. Each run contributes to its current
+state. Completed, failed and aborted runs have separate series. The synchronous
+`metrics.toText()` method returns process-local counters and observations.
+Use `/metrics` for the combined view.
 
 ## Commands
 

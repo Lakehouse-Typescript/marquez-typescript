@@ -44,7 +44,7 @@ export interface MarquezOptions extends Settings {
 const SERVICE_ROUTES: readonly Route<Context>[] = ['/metrics', '/v2beta/metrics'].map((path) => ({
   method: 'GET',
   path,
-  handle: ({ metrics }) => metricsResponse(metrics),
+  handle: ({ metrics, db }) => metricsResponse(metrics, db),
 }));
 
 const DEFAULT_NAMESPACE_DESCRIPTION =
