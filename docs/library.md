@@ -1,5 +1,9 @@
 # Library
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Entry points](#entry-points) · [Faster startup for isolated tests](#faster-startup-for-isolated-tests) · [The server](#the-server) · [Regular jobs](#regular-jobs) · [Your own database driver](#your-own-database-driver) · [Your own search index](#your-own-search-index) · [The client](#the-client)
+
 ## Entry points
 
 | Import | |

@@ -1,8 +1,10 @@
 # Configuration
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
 The CLI uses the file you name on the command line. Otherwise it uses
 `MARQUEZ_CONFIG`, then `marquez.yml` in the current directory if present.
-The [environment settings](#without-a-file) apply when you start without a file.
+When you omit the configuration file, the CLI uses the [environment settings](#without-a-file).
 
 With the package installed locally,
 run `npx marquez check marquez.yml` to validate a file before startup.
@@ -12,7 +14,9 @@ From a built source checkout, run the equivalent command below.
 node dist/cli/main.js check marquez.yml
 ```
 
-## Without a file
+<a id="without-a-file"></a>
+
+## Configure with environment variables
 
 | Variable | Default | |
 |---|---|---|

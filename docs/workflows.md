@@ -1,6 +1,8 @@
 # Marquez server and lineage workflows
 
-[Quick start](../README.md) · [Start a server](#start-a-server) · [Send events](#send-events) · [Ask questions](#ask-questions) · [Put it into your app](#put-it-into-your-app) · [Use it in tests](#use-it-in-tests) · [Speed](#speed)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Start a server](#start-a-server) · [Send events](#send-events) · [Ask questions](#ask-questions) · [Put it into your app](#put-it-into-your-app) · [Use it in tests](#use-it-in-tests) · [Speed](#speed)
 
 ## Start a server
 

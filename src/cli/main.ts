@@ -226,7 +226,7 @@ ${Object.entries(COMMANDS).map(([name, { help }]) => `  ${name.padEnd(width)}${h
 
   ${cliName} <command> --help   shows the options of a command
   -h, --help                  shows this help
-  --version                   shows the version
+  --version                   Print the installed version
 
 Example:
   ${cliName} check marquez.yml`;

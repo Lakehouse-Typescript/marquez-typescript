@@ -1,6 +1,6 @@
 # Marquez TypeScript features
 
-[Quick start](README.md#quick-start) · [marquez-typescript](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line)
 
 ## Collect lineage
 

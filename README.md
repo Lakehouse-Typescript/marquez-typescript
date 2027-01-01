@@ -6,11 +6,13 @@ Node.js 22.15+ · [`marquez-typescript` on npm](https://www.npmjs.com/package/ma
 
 ## Quick start
 
+Create a `shop` namespace in memory and look up its owner.
+
 ```sh
 npm install marquez-typescript
 ```
 
-Create a `shop` namespace in memory and look up its owner. Save this as `shop.mjs` and run `node shop.mjs`. It uses PGlite, an optional dependency that npm installs by default.
+Save this as `shop.mjs` and run `node shop.mjs`. The example uses PGlite, an optional dependency that npm installs by default.
 
 ```js
 import { Marquez, MarquezClient } from 'marquez-typescript';
@@ -46,13 +48,28 @@ The SQL migrations and web UI come from the [Marquez project](https://github.com
 
 ## Command line
 
-Use `npx marquez --help` for options and `npx marquez --version` to check the installed version.
+Run `npx marquez --help` to see available options. Run `npx marquez --version` to check the installed version.
 
 Try `npx marquez check --help` before validating a server configuration. To see a job appear in a namespace, [send a local OpenLineage event](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/openlineage-marquez.md) and look up `daily_sales`.
 
+## Run the example locally
+
+From the repository root, run `npm run demo` after installing dependencies to try the [local example](examples/quickstart.mjs). The example uses PGlite and lists Ada as the owner of `shop`.
+
 ## Install from source
 
-From the repository root, install this checkout in a temporary project. The last command prints the version of the installed `marquez` CLI.
+### Run the local CLI
+
+After `npm install` and `npm run build` in the repository root, use these commands to see the options and version for `marquez`.
+
+```sh
+npm run --silent cli -- --help
+npm run --silent cli -- --version
+```
+
+### Test the npm archive
+
+Pack the checkout and install the archive in a temporary project. The final command prints the version of `marquez` from that project.
 
 ```sh
 npm install

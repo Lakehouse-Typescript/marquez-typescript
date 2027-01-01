@@ -1,5 +1,7 @@
 # Compatibility
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
 `marquez-typescript` follows Marquez 0.51 (`main` of the project, commit `180f37b2`): the same API, the same tables, the same ids.
 
 ## How it is checked
