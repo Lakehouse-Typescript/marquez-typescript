@@ -46,7 +46,7 @@ The first clean-up of old metadata adds six indexes whose names end in `_retenti
 - Lineage nodes of datasets show their tags.
 - Jobs that were merged under a new name show the inputs and outputs of all their names.
 - Ids can have colons in the namespace, such as `dataset:arn:aws:glue:eu-west-1:table/db/orders`.
-- Upstream runs also list inputs that no known run has produced, with `producedByRunId: null`.
+- For inputs with an unknown producer, upstream runs show `producedByRunId: null`.
 
 ### Datasets, jobs and tags
 
