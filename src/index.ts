@@ -13,6 +13,7 @@ export type { SearchIndex } from './search/search-index.ts';
 export type { Logger } from './server/logger.ts';
 export { Marquez } from './server/marquez.ts';
 export type { MarquezOptions } from './server/marquez.ts';
-export type { Metrics } from './server/metrics.ts';
+export type { Metrics, Counter, Histogram } from './server/metrics.ts';
 export { MARQUEZ_VERSION, VERSION } from './version.ts';
 export { isMarquezError } from './error-catalog.ts';
+export type { MarquezErrorDetails } from './client/error.ts';
