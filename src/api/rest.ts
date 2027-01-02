@@ -7,42 +7,42 @@ import { formatNodeId, parseNodeId } from '../node-id.ts';
 import type { NodeId } from '../node-id.ts';
 import { readEvent } from '../openlineage/event.ts';
 import { columnLineageOf } from '../store/column-lineage.ts';
-import {
-  countDatasets, countDatasetVersions, datasetExists, datasetFieldExists, findDataset, findDatasetRow, findDatasetVersion,
-  findDatasetWithColumnLineage, listDatasets, listDatasetVersions,
-} from '../store/dataset-reader.ts';
+import { datasetExists, datasetFieldExists } from '../store/dataset-reader.ts';
 import { countEvents, listEvents } from '../store/events.ts';
 import {
   countJobs, findJob, findJobRow, findJobVersion, findJobWithRuns, jobExists, listJobs, listJobVersions,
 } from '../store/job-reader.ts';
 import { lineageOf, upstreamRunsOf } from '../store/lineage.ts';
-import { createRun, hideDataset, hideJob, hideNamespace, markRunAs, putDataset, putJob } from '../store/meta.ts';
-import { findNamespace, listNamespaces, namespaceExists, upsertNamespace } from '../store/namespaces.ts';
+import { createRun, hideJob, hideNamespace, markRunAs, putJob } from '../store/meta.ts';
+import { findNamespace, listNamespaces, upsertNamespace } from '../store/namespaces.ts';
 import { instant as instantOf, isTrue, text, textOrNull } from '../store/rows.ts';
 import { countRuns, findFacetsOfRun, findRun, listRuns, runExists } from '../store/run-reader.ts';
 import { searchByName } from '../store/search.ts';
-import { findSource, listSources, sourceExists, upsertSource } from '../store/sources.ts';
+import { findSource, listSources, upsertSource } from '../store/sources.ts';
 import { countEventsByType, countOverTime } from '../store/stats.ts';
 import type { CountedTable } from '../store/stats.ts';
-import { listTags, tagDataset, tagField, tagJob, untagDataset, untagField, untagJob, upsertTag } from '../store/tags.ts';
+import { listTags, tagJob, untagJob, upsertTag } from '../store/tags.ts';
 import { HttpError, InvalidArgumentError, NotFoundError } from '../util/errors.ts';
 import type { DatasetId } from '../util/names.ts';
 import { now } from '../util/time.ts';
-import { readDatasetMeta, readJobMeta, readNamespaceMeta, readRunMeta, readSourceMeta } from './bodies.ts';
+import { readJobMeta, readNamespaceMeta, readRunMeta, readSourceMeta } from './bodies.ts';
 import { ensure, found, json, readBody, readJson, route } from './context.ts';
 import type { Context } from './context.ts';
 import { receive, receiveBatch } from './receive.ts';
+import {
+  PAGE,
+  noNamespace,
+  noDataset,
+  noRun,
+  noSource,
+  noField,
+  ensureNamespaceExists,
+  datasets,
+} from './datasets.ts';
 
-const PAGE = { limit: integer(100, 0), offset: integer(0, 0) };
 const RUN_STATES: readonly RunState[] = ['NEW', 'RUNNING', 'COMPLETED', 'ABORTED', 'FAILED', 'OTHER'];
 
-const noNamespace = (name: string): string => `Namespace '${name}' not found.`;
-const noDataset = (name: string): string => `Dataset '${name}' not found.`;
 const noJob = (name: string): string => `Job '${name}' not found.`;
-const noRun = (id: string): string => `Run '${id}' not found.`;
-const noSource = (name: string): string => `Source '${name}' not found.`;
-const noField = (field: string, dataset: string): string => `Field '${field}' not found for dataset '${dataset}'.`;
-
 const toNamespace = (row: Row): Namespace => ({
   name: text(row, 'name'),
   createdAt: instantOf(row, 'created_at'),
@@ -60,13 +60,6 @@ const toSource = (row: Row): Source => ({
   connectionUrl: textOrNull(row, 'connection_url'),
   description: textOrNull(row, 'description'),
 });
-
-const ensureNamespaceExists = (db: Queryable, name: string): Promise<void> => ensure(namespaceExists(db, name), noNamespace(name));
-
-async function ensureDatasetExists(db: Queryable, { namespace, name }: DatasetId): Promise<void> {
-  await ensureNamespaceExists(db, namespace);
-  await ensure(datasetExists(db, namespace, name), noDataset(name));
-}
 
 async function ensureJobExists(db: Queryable, { namespace, name }: DatasetId): Promise<void> {
   await ensureNamespaceExists(db, namespace);
@@ -115,80 +108,6 @@ const tags: Route<Context>[] = [
     return upsertTag(db, { name: params.name, description });
   }),
 ];
-
-const DATASET = '/api/v1/namespaces/{namespace}/datasets/{dataset}';
-
-const datasets: Route<Context>[] = [
-  route('GET', '/api/v1/namespaces/{namespace}/datasets', PAGE, async ({ db, params: { namespace }, query }) => {
-    await ensureNamespaceExists(db, namespace);
-    const [totalCount, page] = await Promise.all([
-      countDatasets(db, namespace),
-      listDatasets(db, namespace, query.limit, query.offset),
-    ]);
-    return { totalCount, datasets: page };
-  }),
-  route('GET', DATASET, {}, async ({ db, params: { namespace, dataset } }) => {
-    await ensureNamespaceExists(db, namespace);
-    return found(await findDatasetWithColumnLineage(db, namespace, dataset), noDataset(dataset));
-  }),
-  route('PUT', DATASET, {}, async ({ db, params: { namespace, dataset }, request }) => {
-    const meta = await readBody(request, readDatasetMeta);
-    await ensureNamespaceExists(db, namespace);
-    if (meta.runId !== null) await ensure(runExists(db, meta.runId), noRun(meta.runId));
-    await ensure(sourceExists(db, meta.sourceName), noSource(meta.sourceName));
-    const saved = await putDataset(db, { namespace, name: dataset }, meta);
-    return saved;
-  }),
-  route('DELETE', DATASET, {}, async ({ db, params: { namespace, dataset } }) => {
-    await ensureNamespaceExists(db, namespace);
-    const saved = found(await findDataset(db, namespace, dataset), noDataset(dataset));
-    await ensure(hideDataset(db, { namespace, name: dataset }), noDataset(dataset));
-    return saved;
-  }),
-  route(
-    'GET', `${DATASET}/versions`, PAGE,
-    async ({ db, params: { namespace, dataset }, query }) => {
-      await ensureDatasetExists(db, { namespace, name: dataset });
-      const [versions, totalCount] = await Promise.all([
-        listDatasetVersions(db, namespace, dataset, query.limit, query.offset),
-        countDatasetVersions(db, namespace, dataset),
-      ]);
-      return { versions, totalCount };
-    },
-  ),
-  route('GET', `${DATASET}/versions/{version}`, {}, async ({ db, params: { namespace, dataset, version } }) => {
-    await ensureDatasetExists(db, { namespace, name: dataset });
-    return found(await findDatasetVersion(db, version), `Dataset version '${version}' not found.`);
-  }),
-  route('POST', `${DATASET}/tags/{tag}`, {}, async ({ db, params: { namespace, dataset, tag } }) => {
-    await ensureDatasetExists(db, { namespace, name: dataset });
-    await tagDataset(db, await uuidOfDataset(db, namespace, dataset), [tag], now());
-    return findDataset(db, namespace, dataset);
-  }),
-  route('DELETE', `${DATASET}/tags/{tag}`, {}, async ({ db, params: { namespace, dataset, tag } }) => {
-    await ensureDatasetExists(db, { namespace, name: dataset });
-    await untagDataset(db, await uuidOfDataset(db, namespace, dataset), tag);
-    return findDataset(db, namespace, dataset);
-  }),
-  route('POST', `${DATASET}/fields/{field}/tags/{tag}`, {}, async ({ db, params: { namespace, dataset, field, tag } }) => {
-    await ensureDatasetExists(db, { namespace, name: dataset });
-    await ensure(datasetFieldExists(db, namespace, dataset, field), noField(field, dataset));
-    const uuid = await uuidOfDataset(db, namespace, dataset);
-    await db.transaction((tx) => tagField(tx, uuid, field, tag.toUpperCase(), now()));
-    return findDataset(db, namespace, dataset);
-  }),
-  route('DELETE', `${DATASET}/fields/{field}/tags/{tag}`, {}, async ({ db, params: { namespace, dataset, field, tag } }) => {
-    await ensureDatasetExists(db, { namespace, name: dataset });
-    await ensure(datasetFieldExists(db, namespace, dataset, field), noField(field, dataset));
-    const uuid = await uuidOfDataset(db, namespace, dataset);
-    await db.transaction((tx) => untagField(tx, uuid, field, tag.toUpperCase()));
-    return findDataset(db, namespace, dataset);
-  }),
-];
-
-async function uuidOfDataset(db: Queryable, namespace: string, name: string): Promise<string> {
-  return text(found(await findDatasetRow(db, namespace, name), noDataset(name)), 'uuid');
-}
 
 async function uuidOfJob(db: Queryable, namespace: string, name: string): Promise<string> {
   return text(found(await findJobRow(db, namespace, name), noJob(name)), 'uuid');

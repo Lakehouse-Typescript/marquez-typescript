@@ -1,4 +1,4 @@
-# Marquez TypeScript
+# Marquez TypeScript - Trace data lineage across jobs with OpenLineage
 
 See which jobs produced a dataset and which jobs depend on it. Marquez collects OpenLineage events in Node.js and stores them in memory or PostgreSQL. Explore the connections in the Marquez UI or query them through REST or GraphQL.
 
